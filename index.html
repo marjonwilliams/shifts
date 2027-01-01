@@ -68,9 +68,22 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
 .dot{width:12px;height:12px;border-radius:6px;flex:none}
 .sw{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center}
 .big{padding:18px 16px 14px}.big small{color:var(--tx2);font-size:13px;font-weight:500}.big b{display:block;font-size:38px;font-weight:700;letter-spacing:-1px;line-height:1.15}
-.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-radius:10px;padding:2px;margin-bottom:14px}
-.seg button{height:32px;border-radius:8px;font-size:13px;font-weight:500;color:var(--tx)}
-.seg button.on{background:#636366}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-radius:10px;padding:2px;margin-bottom:14px;position:relative}
+.seg button{height:32px;border-radius:8px;font-size:13px;font-weight:500;color:var(--tx2);position:relative;z-index:1;transition:color .2s ease-out}
+.seg button.on{color:var(--tx);font-weight:600}
+.seg .thumb{position:absolute;top:2px;bottom:2px;left:2px;width:calc((100% - 4px)/4);border-radius:8px;background:#636366;transition:transform .3s cubic-bezier(.16,1,.3,1)}
+@keyframes slideL{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes slideR{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+@keyframes sel{from{opacity:.5;transform:scale(.92)}to{opacity:1;transform:none}}
+main[data-anim=tab]>*{animation:rise .26s ease-out both}
+main[data-anim=tab]>:nth-child(2){animation-delay:.03s}main[data-anim=tab]>:nth-child(3){animation-delay:.06s}main[data-anim=tab]>:nth-child(4){animation-delay:.09s}main[data-anim=tab]>:nth-child(n+5){animation-delay:.12s}
+main[data-anim=left] .az{animation:slideL .26s ease-out both}main[data-anim=right] .az{animation:slideR .26s ease-out both}
+main[data-anim=swap] .az>*{animation:rise .24s ease-out both}
+main[data-anim=swap] .az>:nth-child(2){animation-delay:.04s}main[data-anim=swap] .az>:nth-child(3){animation-delay:.08s}main[data-anim=swap] .az>:nth-child(n+4){animation-delay:.12s}
+main[data-anim=left] .ttl,main[data-anim=right] .ttl,main[data-anim=swap] .ttl{animation:swap .22s ease-out}
+.opt.just,.chip.just,.sws .just,.cell.just .pill,.row.just .r{animation:sel .22s ease-out}
+.opt,.chip{transition:transform .12s ease-out,background .2s ease-out}
+nav button{transition:color .2s ease-out}
 .rng{display:flex;align-items:center;justify-content:space-between;margin:0 2px 4px}
 .rng b{font-size:17px;font-weight:600}
 #pal{padding:10px 12px 8px;border-top:.5px solid var(--line);background:rgba(18,18,20,.96)}
@@ -129,6 +142,12 @@ const MON=['January','February','March','April','May','June','July','August','Se
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],DAYL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const COLORS=['#ff9f0a','#ffd60a','#30d158','#64d2ff','#0a84ff','#5e5ce6','#bf5af2','#ff375f','#ff453a','#ac8e68','#8e8e93'];
 const PER={week:52,'2 weeks':26,month:12,year:1};
+const nth=(y,m,w,n)=>{const f=new Date(Date.UTC(y,m-1,1)).getUTCDay();return ymd(y,m,1+((w-f+7)%7)+(n-1)*7)};
+const lastW=(y,m,w)=>{const dim=new Date(Date.UTC(y,m,0)).getUTCDate(),l=new Date(Date.UTC(y,m-1,dim)).getUTCDay();return ymd(y,m,dim-((l-w+7)%7))};
+const USH=[["New Year's Day",y=>ymd(y,1,1)],['Martin Luther King Jr. Day',y=>nth(y,1,1,3)],["Presidents' Day",y=>nth(y,2,1,3)],['Memorial Day',y=>lastW(y,5,1)],['Juneteenth',y=>ymd(y,6,19)],['Independence Day',y=>ymd(y,7,4)],['Labor Day',y=>nth(y,9,1,1)],['Columbus Day',y=>nth(y,10,1,2)],['Veterans Day',y=>ymd(y,11,11)],['Thanksgiving',y=>nth(y,11,4,4)],['Christmas Day',y=>ymd(y,12,25)]];
+let holC={};
+function holName(ds){const y=+ds.slice(0,4);let m=holC[y];if(!m){m=holC[y]={};const off=state.settings.holOff||[];for(const[n,f]of USH)if(!off.includes(n))m[f(y)]=n}
+ const c=state.holidays.find(h=>h.date===ds);if(c)return c.name==='OFF'?'':(c.name||'Holiday');return m[ds]||''}
 const todayStr=()=>{const d=new Date();return ymd(d.getFullYear(),d.getMonth()+1,d.getDate())};
 
 const I={
@@ -145,7 +164,7 @@ const ico=(n,s=16,w=1.8)=>I[n]?`<svg width="${s}" height="${s}" viewBox="0 0 24 
 const onColor=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(c||'');if(!m)return'#fff';const n=parseInt(m[1],16),l=(.299*(n>>16)+.587*(n>>8&255)+.114*(n&255))/255;return l>.62?'#000':'#fff'};
 
 const DEF=()=>({v:1,
- settings:{baseRate:0,otAfter:40,otMult:1.5,holidayMult:1.5,weekStart:0,state:'AZ',filing:'single',payAnchor:''},
+ settings:{baseRate:0,otAfter:40,otMult:1.5,holidayMult:1.5,weekStart:0,state:'AZ',filing:'single',payAnchor:'',holOff:[]},
  types:[{id:'day',name:'Day',short:'D',start:'07:00',end:'19:30',breakMin:30,color:'#ff9f0a',icon:'sun'},
   {id:'eve',name:'Evening',short:'E',start:'15:00',end:'23:30',breakMin:30,color:'#bf5af2',icon:'sunset'},
   {id:'night',name:'Night',short:'N',start:'19:00',end:'07:30',breakMin:30,color:'#5e5ce6',icon:'moon'}],
@@ -162,7 +181,7 @@ let view={tab:'cal',y:+t0.slice(0,4),m:+t0.slice(5,7),paint:null,pm:'month',pd:d
 let sheetFn=null,draft=null,cache=null,pushT=null;
 
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({state,sync,tax:TAX}))}catch(e){}}
-function commit(){cache=null;sync.dirty=true;saveLocal();render();if(sync.url){clearTimeout(pushT);pushT=setTimeout(doSync,1200)}}
+function commit(){cache=null;holC={};sync.dirty=true;saveLocal();render();if(sync.url){clearTimeout(pushT);pushT=setTimeout(doSync,1200)}}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)}
 
 /* ---------- pay math ---------- */
@@ -178,14 +197,14 @@ function times(s,t){const st=hm(s.start||t.start),en=hm(s.end||t.end);if(st==nul
  return{a,b,brk:Math.min(b-a,Math.max(0,num(bm)))}}
 function compute(){
  if(cache)return cache;
- const S=state.settings,tm=typeMap(),res={},weeks={},hol=new Set(state.holidays.map(h=>h.date));
+ const S=state.settings,tm=typeMap(),res={},weeks={};
  const list=state.shifts.map(s=>{const t=tm[s.typeId];if(!t)return null;const x=times(s,t);return x?{s,...x,f:(x.b-x.a-x.brk)/(x.b-x.a)}:null}).filter(Boolean).sort((p,q)=>p.a-q.a);
  const thr=num(S.otAfter)*60,base=num(S.baseRate);
  for(const x of list){
   const r={mins:0,ot:0,hol:0,diff:{},day:dayIdx(x.s.date)};let ld=-1,isH=false,dow=0,wk=null;
   for(let m=x.a;m<x.b;m++){
    const d=Math.floor(m/1440);
-   if(d!==ld){ld=d;isH=hol.has(idxStr(d));dow=((d+4)%7+7)%7;const w=Math.floor((d+4-S.weekStart)/7);wk=weeks[w]||(weeks[w]={mins:0,ot:0})}
+   if(d!==ld){ld=d;isH=!!holName(idxStr(d));dow=((d+4)%7+7)%7;const w=Math.floor((d+4-S.weekStart)/7);wk=weeks[w]||(weeks[w]={mins:0,ot:0})}
    const before=wk.mins;wk.mins+=x.f;
    if(thr>0){const o=Math.max(0,wk.mins-thr)-Math.max(0,before-thr);wk.ot+=o;r.ot+=o}
    r.mins+=x.f;if(isH)r.hol+=x.f;const tod=m-d*1440;
@@ -235,15 +254,15 @@ function pill(t){return`<div class="pill" style="background:${esc(t.color)};colo
 
 function renderCal(){
  const S=state.settings,{y,m}=view,first=dayIdx(ymd(y,m,1)),lead=(((first+4)%7)-S.weekStart+7)%7;
- const dim=new Date(Date.UTC(y,m,0)).getUTCDate(),rows=Math.ceil((lead+dim)/7),tm=typeMap(),{sh,ev}=byDate(),hol=new Set(state.holidays.map(h=>h.date)),td=todayStr();
+ const dim=new Date(Date.UTC(y,m,0)).getUTCDate(),rows=Math.ceil((lead+dim)/7),tm=typeMap(),{sh,ev}=byDate(),td=todayStr();
  let g='';
  for(let i=0;i<rows*7;i++){const d=first-lead+i,ds=idxStr(d),out=i<lead||i>=lead+dim,ss=(sh[ds]||[]).filter(s=>tm[s.typeId]),es=ev[ds]||[];
-  g+=`<button class="cell${out?' out':''}${ds===td?' today':''}${hol.has(ds)?' hol':''}" data-act="day" data-d="${ds}"><span class="dn">${+ds.slice(8)}</span>${ss.slice(0,2).map(s=>pill(tm[s.typeId])).join('')}${es.length?`<span class="evd">${esc(es.length>1?es.length+' events':es[0].title)}</span>`:''}</button>`}
+  g+=`<button class="cell${out?' out':''}${ds===td?' today':''}${holName(ds)?' hol':''}" data-act="day" data-d="${ds}"><span class="dn">${+ds.slice(8)}</span>${ss.slice(0,2).map(s=>pill(tm[s.typeId])).join('')}${es.length?`<span class="evd">${esc(es.length>1?es.length+' events':es[0].title)}</span>`:''}</button>`}
  const s=dayIdx(ymd(y,m,1)),e=dayIdx(m===12?ymd(y+1,1,1):ymd(y,m+1,1)),T=totals(s,e),th=takeHome(T.pay,12);
  const dows=[...Array(7)].map((_,i)=>`<span>${DAYS[(i+S.weekStart)%7]}</span>`).join('');
- return`<div class="hd"><h1>${MON[m-1]} <span>${y}</span></h1><div class="nav"><button class="tb" data-act="today">Today</button><button class="ib" data-act="mon" data-n="-1">${ico('left',20,2.2)}</button><button class="ib" data-act="mon" data-n="1">${ico('right',20,2.2)}</button></div></div>
- <div class="dow">${dows}</div><div class="grid" id="grid">${g}</div>
- <button class="card stats" data-act="tab" data-t="pay" style="width:100%"><div><b>${hrs(T.mins/60)}</b><small>Hours</small></div><div><b>${hrs(T.ot/60)}</b><small>Overtime</small></div><div><b>${money0(T.pay)}</b><small>Gross</small></div><div><b>${money0(th.net)}</b><small>Take-home</small></div></button>`;
+ return`<div class="hd"><h1 class="ttl">${MON[m-1]} <span>${y}</span></h1><div class="nav"><button class="tb" data-act="today">Today</button><button class="ib" data-act="mon" data-n="-1">${ico('left',20,2.2)}</button><button class="ib" data-act="mon" data-n="1">${ico('right',20,2.2)}</button></div></div>
+  <div class="dow">${dows}</div><div class="az"><div class="grid" id="grid">${g}</div>
+ <button class="card stats" data-act="tab" data-t="pay" style="width:100%"><div><b>${hrs(T.mins/60)}</b><small>Hours</small></div><div><b>${hrs(T.ot/60)}</b><small>Overtime</small></div><div><b>${money0(T.pay)}</b><small>Gross</small></div><div><b>${money0(th.net)}</b><small>Take-home</small></div></button></div>`;
 }
 function renderPal(){
  if(view.tab!=='cal'){$('#pal').style.display='none';return}
@@ -265,14 +284,14 @@ function renderPay(){
  if(view.pm!=='week'){for(let d=weekStartOf(R.s);d<R.e;d+=7){const w=weeks[Math.floor((d+4-S.weekStart)/7)];if(!w||!w.mins)continue;const a=idxDate(d),b=idxDate(d+6);
   wk+=row(`${MON[a.getUTCMonth()].slice(0,3)} ${a.getUTCDate()} – ${MON[b.getUTCMonth()].slice(0,3)} ${b.getUTCDate()}`,hrs(w.mins/60)+' h','',w.ot?hrs(w.ot/60)+' h overtime':'No overtime')}}
  return`<div class="hd"><h1>Pay</h1></div>
- <div class="seg">${['week','2 weeks','month','year'].map(p=>`<button class="${view.pm===p?'on':''}" data-act="pm" data-p="${p}">${p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div>
- <div class="rng"><button class="ib" data-act="pnav" data-n="-1">${ico('left',20,2.2)}</button><b>${R.label}</b><button class="ib" data-act="pnav" data-n="1">${ico('right',20,2.2)}</button></div>
+ <div class="seg"><span class="thumb"></span>${['week','2 weeks','month','year'].map(p=>`<button class="${view.pm===p?'on':''}" data-act="pm" data-p="${p}">${p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div>
+ <div class="rng"><button class="ib" data-act="pnav" data-n="-1">${ico('left',20,2.2)}</button><b class="ttl">${R.label}</b><button class="ib" data-act="pnav" data-n="1">${ico('right',20,2.2)}</button></div><div class="az">
  ${num(S.baseRate)?'':`<button class="card row act" data-act="tab" data-t="set">Set your base pay in Settings</button>`}
  <div class="card big"><small>Estimated take-home</small><b>${money(H.net)}</b><small>${money(H.gross)} before taxes and deductions</small></div>
  <div class="card">${ded}</div>
  <div class="card">${hr}</div>
  ${wk?`<div class="sec">Weeks</div><div class="card">${wk}</div><div class="note">Overtime is counted per full week, even when the week crosses into another month.</div>`:''}
- <div class="note">Taxes are an estimate: ${esc(TAX.label)}. Your real paycheck depends on your W-4 and employer.</div>`;
+ <div class="note">Taxes are an estimate: ${esc(TAX.label)}. Your real paycheck depends on your W-4 and employer.</div></div>`;
 }
 function renderTypes(){
  return`<div class="hd"><h1>Shifts</h1><div class="nav"><button class="ib" data-act="editType" data-id="">${ico('plus',20,2.2)}</button></div></div>
@@ -288,6 +307,7 @@ function renderSet(){
  return`<div class="hd"><h1>Settings</h1></div>
  <div class="sec" style="margin-top:0">Pay</div><div class="card">${inp('Base pay per hour','baseRate')}${inp('Overtime after (hours)','otAfter')}${inp('Overtime multiplier','otMult')}${inp('Holiday multiplier','holidayMult')}${sel('Week starts on','weekStart',DAYL.map((d,i)=>[i,d]))}${inp('Pay period start','payAnchor','type="date"')}</div>
  <div class="sec">Differentials</div><div class="card">${state.diffs.map(d=>`<button class="row" data-act="editDiff" data-id="${d.id}"><div class="l">${esc(d.name)}<small>${esc(dtxt(d))}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')}<button class="row act" data-act="editDiff" data-id="">Add differential</button></div>
+ <div class="sec">Holidays</div><div class="card">${USH.map(([n,f])=>`<button class="row" data-act="ush" data-n="${esc(n)}"><div class="l">${esc(n)}</div><span class="tg${(S.holOff||[]).includes(n)?'':' on'}"></span></button>`).join('')}</div><div class="note">Hours worked on these days are paid at ${num(S.holidayMult)}x. Turn off any your job does not pay extra for. To add another day, tap it on the calendar.</div>
  <div class="sec">Taxes</div><div class="card">${sel('State','state',Object.entries(TAX.states).map(([k,v])=>[k,v.name]))}${sel('Filing status','filing',[['single','Single'],['married','Married, joint']])}</div>
  <div class="sec">Deductions</div><div class="card">${state.deductions.map(d=>`<button class="row" data-act="editDed" data-id="${d.id}"><div class="l">${esc(d.name)}<small>${esc(xtxt(d))}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')}<button class="row act" data-act="editDed" data-id="">Add deduction</button></div>
  <div class="note">For things taken out of your check, like health or dental insurance, retirement or union dues.</div>
@@ -297,10 +317,13 @@ function renderSet(){
  <div class="note" style="margin-bottom:20px">Tax numbers: ${esc(TAX.label)}.</div>`;
 }
 const TABS=[['cal','Calendar','cal'],['pay','Pay','pay'],['types','Shifts','layers'],['set','Settings','gear']];
-function render(){
+function render(anim){
  const f={cal:renderCal,pay:renderPay,types:renderTypes,set:renderSet}[view.tab],main=$('#main'),st=main.scrollTop;
- main.innerHTML=f();main.scrollTop=st;renderPal();
- $('#nav').innerHTML=TABS.map(([k,l,i])=>`<button class="${view.tab===k?'on':''}" data-act="tab" data-t="${k}">${ico(i,24,1.7)}${l}</button>`).join('');
+ main.innerHTML=f();main.scrollTop=anim==='tab'?0:st;renderPal();
+ clearTimeout(render.t);if(typeof anim==='string'){main.dataset.anim=anim;render.t=setTimeout(()=>delete main.dataset.anim,600)}else delete main.dataset.anim;
+ const th=$('.seg .thumb');if(th){const i=['week','2 weeks','month','year'].indexOf(view.pm),p=view.pmPrev==null?i:view.pmPrev;th.style.transition='none';th.style.transform=`translateX(${p*100}%)`;th.getBoundingClientRect();th.style.transition='';th.style.transform=`translateX(${i*100}%)`;view.pmPrev=i}
+ const nv=$('#nav');if(!nv.children.length)nv.innerHTML=TABS.map(([k,l,i])=>`<button data-act="tab" data-t="${k}">${ico(i,24,1.7)}${l}</button>`).join('');
+ [...nv.children].forEach(b=>b.classList.toggle('on',b.dataset.t===view.tab));
  if(sheetFn)renderSheet();
 }
 function openSheet(fn,quiet){sheetFn=fn;renderSheet();$('#sheet').classList.toggle('enter',!quiet&&!document.body.classList.contains('open'));document.body.classList.add('open')}
@@ -311,27 +334,29 @@ const fin=(l,k,o='type="text"')=>`<label class="row"><div class="l">${l}</div><i
 const dec='type="text" inputmode="decimal"';
 
 function daySheet(ds){return()=>{
- const tm=typeMap(),{res}=compute(),d=idxDate(dayIdx(ds)),hol=state.holidays.find(h=>h.date===ds);
+ const tm=typeMap(),{res}=compute(),d=idxDate(dayIdx(ds)),hol=holName(ds);
  const ss=state.shifts.filter(s=>s.date===ds&&tm[s.typeId]),es=state.events.filter(e=>e.date===ds);
  return head(`${DAYL[d.getUTCDay()]}, ${MON[d.getUTCMonth()]} ${d.getUTCDate()}`,'','close','Done','close')+`<div class="sb">
  <div class="card">${ss.map(s=>{const t=tm[s.typeId],r=res[s.id]||{mins:0,pay:0};return`<button class="row" data-act="editShift" data-id="${s.id}"><span class="sw" style="background:${esc(t.color)};color:${onColor(t.color)}">${ico(t.icon,16,2)||esc((t.short||'').slice(0,2))}</span><div class="l">${esc(t.name)}<small>${fmtT(s.start||t.start)} – ${fmtT(s.end||t.end)} · ${hrs(r.mins/60)} h${num(state.settings.baseRate)?' · '+money(r.pay):''}</small></div><span class="chev">${ico('right',16,2)}</span></button>`}).join('')}
  <div class="row"><div class="l" style="flex:none;color:var(--tx2)">Add</div><div class="opts" style="flex:1">${state.types.map(t=>`<button class="opt" style="color:${esc(t.color)}" data-act="addShift" data-d="${ds}" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div></div>
  <div class="sec">Events</div><div class="card">${es.map(e=>`<button class="row" data-act="editEvent" data-id="${e.id}"><div class="l">${esc(e.title)}<small>${e.start?fmtT(e.start)+(e.end?' – '+fmtT(e.end):''):'All day'}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')}<button class="row act" data-act="editEvent" data-id="" data-d="${ds}">Add event</button></div>
- <div class="card"><button class="row" data-act="holiday" data-d="${ds}"><div class="l">Holiday pay<small>Hours on this day are paid at ${num(state.settings.holidayMult)}x</small></div><span class="tg${hol?' on':''}"></span></button></div></div>`}}
+ <div class="card"><button class="row" data-act="holiday" data-d="${ds}"><div class="l">Holiday pay<small>${hol?esc(hol)+' · paid':'Hours on this day are paid'} at ${num(state.settings.holidayMult)}x</small></div><span class="tg${hol?' on':''}"></span></button></div></div>`}}
 
 const A={
- tab(d){view.tab=d.t;view.paint=null;$('#main').scrollTop=0;render()},
- mon(d){let m=view.m+ +d.n,y=view.y;if(m<1){m=12;y--}if(m>12){m=1;y++}view.m=m;view.y=y;render()},
- today(){const t=todayStr();view.y=+t.slice(0,4);view.m=+t.slice(5,7);render()},
- pm(d){view.pm=d.p;render()},
+ tab(d){if(view.tab===d.t)return;view.tab=d.t;view.paint=null;render('tab')},
+ mon(d){let m=view.m+ +d.n,y=view.y;if(m<1){m=12;y--}if(m>12){m=1;y++}view.m=m;view.y=y;render(+d.n>0?'left':'right')},
+ today(){const t=todayStr();view.y=+t.slice(0,4);view.m=+t.slice(5,7);render('swap')},
+ pm(d){if(view.pm===d.p)return;view.pm=d.p;render('swap')},
  pnav(d){const n=+d.n,dt=idxDate(view.pd),y=dt.getUTCFullYear(),m=dt.getUTCMonth();
   if(view.pm==='week')view.pd+=7*n;else if(view.pm==='2 weeks')view.pd+=14*n;else if(view.pm==='year')view.pd=dayIdx(ymd(y+n,7,1));
-  else{const x=new Date(Date.UTC(y,m+n,15));view.pd=Math.round(x/864e5)}render()},
+  else{const x=new Date(Date.UTC(y,m+n,15));view.pd=Math.round(x/864e5)}render(n>0?'left':'right')},
  paint(d){view.paint=view.paint===d.id?null:(d.id||null);renderPal()},
  day(d){if(view.paint){const i=state.shifts.findIndex(s=>s.date===d.d&&s.typeId===view.paint);if(i>=0)state.shifts.splice(i,1);else state.shifts.push({id:uid(),date:d.d,typeId:view.paint});commit()}else openSheet(daySheet(d.d),true)},
  close(){closeSheet()},
  addShift(d){state.shifts.push({id:uid(),date:d.d,typeId:d.id});commit()},
- holiday(d){const i=state.holidays.findIndex(h=>h.date===d.d);if(i>=0)state.holidays.splice(i,1);else state.holidays.push({date:d.d,name:''});commit()},
+ holiday(d,el){const was=!!holName(d.d);el.querySelector('.tg').classList.toggle('on');state.holidays=state.holidays.filter(h=>h.date!==d.d);holC={};
+  if(was&&holName(d.d))state.holidays.push({date:d.d,name:'OFF'});if(!was&&!holName(d.d))state.holidays.push({date:d.d,name:''});setTimeout(commit,220)},
+ ush(d,el){const S=state.settings,o=S.holOff||(S.holOff=[]),i=o.indexOf(d.n);if(i>=0)o.splice(i,1);else o.push(d.n);el.querySelector('.tg').classList.toggle('on');setTimeout(commit,220)},
  editShift(d){const s=state.shifts.find(x=>x.id===d.id),t=typeMap()[s.typeId];draft={id:s.id,date:s.date,typeId:s.typeId,start:s.start||t.start,end:s.end||t.end,breakMin:(s.breakMin===''||s.breakMin==null)?t.breakMin:s.breakMin,note:s.note||''};
   openSheet(()=>head(typeMap()[draft.typeId].name+' shift','Back','backDay','Save','saveShift')+`<div class="sb"><div class="card"><div class="row"><div class="l" style="flex:none">Shift</div><div class="opts" style="flex:1">${state.types.map(t=>`<button class="opt${draft.typeId===t.id?' on':''}" data-act="setType" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>${fin('Date','date','type="date"')}${fin('Starts','start','type="time"')}${fin('Ends','end','type="time"')}${fin('Unpaid break (min)','breakMin',dec)}</div><div class="card"><label class="row"><input class="wide" style="text-align:left" data-f="note" value="${esc(draft.note)}" placeholder="Note" type="text"></label></div><div class="card"><button class="row del" data-act="delShift">Delete shift</button></div></div>`)},
  setType(d){const t=typeMap()[d.id];draft.typeId=d.id;draft.start=t.start;draft.end=t.end;draft.breakMin=t.breakMin;renderSheet()},
@@ -382,7 +407,7 @@ const A={
 };
 const feedUrl=p=>sync.url.split('?')[0].replace(/^https/,p)+'?feed='+sync.feedKey;
 
-document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(f){if(el.dataset.act==='day')A._day=el.dataset.d;f(el.dataset,el)}});
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(f){const ds={...el.dataset};if(ds.act==='day')A._day=ds.d;f(el.dataset,el);document.querySelectorAll('[data-act="'+ds.act+'"]').forEach(n=>{if(n!==el&&Object.keys(ds).every(k=>n.dataset[k]===ds[k]))n.classList.add('just')})}});
 document.addEventListener('input',e=>{const el=e.target;if(el.dataset.f&&draft){draft[el.dataset.f]=el.value;if(el.type==='color')renderSheet()}});
 document.addEventListener('change',e=>{const el=e.target;
  if(el.dataset.s){const k=el.dataset.s;state.settings[k]=(k==='state'||k==='filing'||k==='payAnchor')?el.value:num(el.value);commit()}
@@ -395,7 +420,7 @@ $('#main').addEventListener('touchend',e=>{if(!tx)return;const dx=e.changedTouch
 const pDate=v=>{v=String(v??'').trim();let m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v);if(m)return ymd(+m[1],+m[2],+m[3]);m=/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(v);if(m)return ymd(+m[3]<100?2000+ +m[3]:+m[3],+m[1],+m[2]);return''};
 const pTime=v=>{const m=/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*([ap])?\.?m?\.?$/i.exec(String(v??'').trim());if(!m)return'';let h=+m[1];const ap=(m[3]||'').toLowerCase();if(ap==='p'&&h<12)h+=12;if(ap==='a'&&h===12)h=0;return h>23?'':pad(h)+':'+(m[2]||'00')};
 function toTabs(){const S=state.settings,tm=typeMap();return{
- 'Settings':[{'Base Pay':S.baseRate,'Overtime After Hours':S.otAfter,'Overtime Multiplier':S.otMult,'Holiday Multiplier':S.holidayMult,'Week Starts':DAYL[S.weekStart],'State':S.state,'Filing Status':S.filing==='married'?'Married':'Single','Pay Period Start':S.payAnchor}],
+ 'Settings':[{'Base Pay':S.baseRate,'Overtime After Hours':S.otAfter,'Overtime Multiplier':S.otMult,'Holiday Multiplier':S.holidayMult,'Week Starts':DAYL[S.weekStart],'State':S.state,'Filing Status':S.filing==='married'?'Married':'Single','Pay Period Start':S.payAnchor,'Holidays Off':(S.holOff||[]).join(', ')}],
  'Shift Types':state.types.map(t=>({'Name':t.name,'Short':t.short,'Start':t.start,'End':t.end,'Break Minutes':t.breakMin,'Color':t.color,'Icon':t.icon,'ID':t.id})),
  'Differentials':state.diffs.map(d=>({'Name':d.name,'Kind':d.kind==='%'?'Percent':'Dollars per hour','Amount':d.amount,'From':d.from,'To':d.to,'Days':d.days&&d.days.length?d.days.map(i=>DAYS[i]).join(', '):'Every day','ID':d.id})),
  'Deductions':state.deductions.map(d=>({'Name':d.name,'Kind':d.kind==='%'?'Percent':'Dollars','Amount':d.amount,'Per':d.kind==='%'?'':d.per,'Type':{pre:'Before tax',ret:'Before tax retirement',post:'After tax'}[d.type],'ID':d.id})),
@@ -407,7 +432,7 @@ function fromTabs(T){
  const s0=(T['Settings']||[])[0];
  if(s0){const S=state.settings,wi=DAYL.findIndex(d=>d.toLowerCase()===String(s0['Week Starts']||'').trim().toLowerCase());
   S.baseRate=num(s0['Base Pay']);S.otAfter=num(s0['Overtime After Hours']);S.otMult=num(s0['Overtime Multiplier'])||1.5;S.holidayMult=num(s0['Holiday Multiplier'])||1;S.weekStart=wi<0?0:wi;
-  const sc=String(s0['State']||'').trim().toUpperCase();if(TAX.states[sc])S.state=sc;S.filing=/married/i.test(s0['Filing Status']||'')?'married':'single';S.payAnchor=pDate(s0['Pay Period Start'])}
+  const sc=String(s0['State']||'').trim().toUpperCase();if(TAX.states[sc])S.state=sc;S.filing=/married/i.test(s0['Filing Status']||'')?'married':'single';S.payAnchor=pDate(s0['Pay Period Start']);const ho=String(s0['Holidays Off']||'').toLowerCase();S.holOff=USH.map(h=>h[0]).filter(n=>ho.includes(n.toLowerCase()))}
  const types=(T['Shift Types']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>({id:id(r['ID']),name:String(r['Name']).trim(),short:String(r['Short']||'').trim()||String(r['Name']).trim()[0].toUpperCase(),start:pTime(r['Start'])||'07:00',end:pTime(r['End'])||'19:00',breakMin:num(r['Break Minutes']),color:/^#[0-9a-f]{6}$/i.test(String(r['Color']).trim())?String(r['Color']).trim():'#8e8e93',icon:['sun','moon','sunset'].includes(String(r['Icon']).trim().toLowerCase())?String(r['Icon']).trim().toLowerCase():''}));
  const byName=n=>{n=String(n||'').trim().toLowerCase();let t=types.find(t=>t.name.toLowerCase()===n)||types.find(t=>n&&(t.name.toLowerCase().startsWith(n)||n.startsWith(t.name.toLowerCase())));
   if(!t&&n){t={id:uid(),name:String(n)[0].toUpperCase()+String(n).slice(1),short:n[0].toUpperCase(),start:'07:00',end:'19:00',breakMin:30,color:'#8e8e93',icon:''};types.push(t);fix=true}return t};
@@ -417,7 +442,7 @@ function fromTabs(T){
  state.deductions=(T['Deductions']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>({id:id(r['ID']),name:String(r['Name']).trim(),kind:/percent|%/i.test(r['Kind'])?'%':'$',amount:num(r['Amount']),per:PER[String(r['Per']||'').trim().toLowerCase()]?String(r['Per']).trim().toLowerCase():'2 weeks',type:/retire/i.test(r['Type'])?'ret':/after/i.test(r['Type'])?'post':'pre'}));
  state.events=(T['Events']||[]).map(r=>{const d=pDate(r['Date']);if(!d||!String(r['Title']||'').trim())return null;return{id:id(r['ID']),date:d,title:String(r['Title']).trim(),start:pTime(r['Start']),end:pTime(r['End']),note:String(r['Note']||'')}}).filter(Boolean);
  state.holidays=(T['Holidays']||[]).map(r=>({date:pDate(r['Date']),name:String(r['Name']||'')})).filter(h=>h.date);
- sync.dirty=fix;
+ sync.dirty=fix;holC={};
 }
 async function api(body){
  const r=body?await fetch(sync.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),redirect:'follow'}):await fetch(sync.url+'&action=pull&t='+Date.now(),{redirect:'follow'});
