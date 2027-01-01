@@ -181,7 +181,8 @@ let sync=Object.assign({url:'',hash:'',dirty:false,feedKey:'',last:0,err:''},sto
 let TAX=store.tax&&TAX_DEFAULT&&store.tax.updated>TAX_DEFAULT.updated?store.tax:TAX_DEFAULT;
 const t0=todayStr();
 let view={tab:'cal',y:+t0.slice(0,4),m:+t0.slice(5,7),paint:null,pm:'month',pd:dayIdx(t0)};
-let sheetFn=null,draft=null,cache=null,pushT=null;
+let sheetFn=null,draft=null,cache=null,pushT=null,undo=null;
+const snap=label=>{undo={label,shifts:JSON.parse(JSON.stringify(state.shifts))}};
 
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({state,sync,tax:TAX}))}catch(e){}}
 function commit(){cache=null;holC={};sync.dirty=true;saveLocal();render();if(sync.url){clearTimeout(pushT);pushT=setTimeout(doSync,1200)}}
@@ -201,10 +202,11 @@ function times(s,t){const st=hm(s.start||t.start),en=hm(s.end||t.end);if(st==nul
 function compute(){
  if(cache)return cache;
  const S=state.settings,tm=typeMap(),res={},weeks={};
- const list=state.shifts.map(s=>{const t=tm[s.typeId];if(!t||(s.ghost&&!S.ghostOn))return null;const x=times(s,t);return x?{s,...x,f:(x.b-x.a-x.brk)/(x.b-x.a)}:null}).filter(Boolean).sort((p,q)=>p.a-q.a);
+ const list=state.shifts.map(s=>{const t=tm[s.typeId];if(!t||(s.ghost&&!S.ghostOn))return null;if(t.flat){const a=dayIdx(s.date)*1440;return{s,a,b:a,flatAmt:num(s.amount===''||s.amount==null?t.amount:s.amount)}}const x=times(s,t);return x?{s,...x,f:(x.b-x.a-x.brk)/(x.b-x.a)}:null}).filter(Boolean).sort((p,q)=>p.a-q.a);
  const thr=num(S.otAfter)*60,base=num(S.baseRate);
  for(const x of list){
-  const r={mins:0,ot:0,hol:0,diff:{},day:dayIdx(x.s.date)};let ld=-1,isH=false,dow=0,wk=null;
+  if(x.flatAmt!=null){res[x.s.id]={mins:0,ot:0,hol:0,diff:{},diffPay:{},day:dayIdx(x.s.date),basePay:0,otPay:0,holPay:0,pay:x.flatAmt,flat:x.flatAmt};continue}
+  const r={mins:0,ot:0,hol:0,flat:0,diff:{},day:dayIdx(x.s.date)};let ld=-1,isH=false,dow=0,wk=null;
   for(let m=x.a;m<x.b;m++){
    const d=Math.floor(m/1440);
    if(d!==ld){ld=d;isH=!!holName(idxStr(d));dow=((d+4)%7+7)%7;const w=Math.floor((d+4-S.weekStart)/7);wk=weeks[w]||(weeks[w]={mins:0,ot:0})}
@@ -221,15 +223,15 @@ function compute(){
  return cache={res,weeks};
 }
 function totals(s,e){
- const {res}=compute(),T={mins:0,ot:0,hol:0,pay:0,basePay:0,otPay:0,holPay:0,diff:{},diffPay:{},n:0};
+ const {res}=compute(),T={mins:0,ot:0,hol:0,pay:0,flat:0,basePay:0,otPay:0,holPay:0,diff:{},diffPay:{},n:0};
  for(const id in res){const r=res[id];if(r.day<s||r.day>=e)continue;T.n++;
-  for(const k of['mins','ot','hol','pay','basePay','otPay','holPay'])T[k]+=r[k];
+  for(const k of['mins','ot','hol','pay','flat','basePay','otPay','holPay'])T[k]+=r[k];
   for(const k in r.diff){T.diff[k]=(T.diff[k]||0)+r.diff[k];T.diffPay[k]=(T.diffPay[k]||0)+r.diffPay[k]}}
  return T;
 }
 const brTax=(x,br)=>{let t=0;for(let i=0;i<br.length;i++){const lo=br[i][1],hi=i+1<br.length?br[i+1][1]:Infinity;if(x>lo)t+=(Math.min(x,hi)-lo)*br[i][0]}return t};
-function takeHome(G,n){
- const S=state.settings,F=TAX.federal,mj=S.filing==='married',A=G*n;
+function takeHome(G,n,flat=0){
+ const S=state.settings,F=TAX.federal,mj=S.filing==='married',A=(G-flat)*n;
  let pre=0,ret=0,post=0;const items=[];
  for(const d of state.deductions){const a=d.kind==='%'?A*num(d.amount)/100:num(d.amount)*(PER[d.per]||26);
   if(d.type==='pre')pre+=a;else if(d.type==='ret')ret+=a;else post+=a;items.push({name:d.name,amt:a/n})}
@@ -240,7 +242,7 @@ function takeHome(G,n){
  if(st&&st.b){const k=mj?2:1,std=(st.std==='fed'?fstd:(st.std||0)*k)+(st.ex||0)*k;
   stTax=Math.max(0,brTax(Math.max(0,inc-std)/k,st.b)*k-(st.cr||0)*k)}
  const net=A-pre-ret-post-ss-med-fed-stTax;
- return{gross:G,fed:fed/n,ss:ss/n,med:med/n,state:stTax/n,items,net:net/n};
+ return{gross:G,fed:fed/n,ss:ss/n,med:med/n,state:stTax/n,items,net:net/n+flat};
 }
 
 /* ---------- views ---------- */
@@ -253,7 +255,7 @@ function payRange(){
  return{s:dayIdx(ymd(y,m,1)),e:dayIdx(m===12?ymd(y+1,1,1):ymd(y,m+1,1)),n:12,label:MON[m-1]+' '+y};
 }
 function payInfo(ds){const S=state.settings;if(!S.payDay)return null;const pd=dayIdx(ds),d0=dayIdx(S.payDay);if(((pd-d0)%14+14)%14)return null;
- const an=S.payAnchor?dayIdx(S.payAnchor):weekStartOf(0),e=an+Math.floor((pd-an)/14)*14,s=e-14,T=totals(s,e);return{s,e,gross:T.pay,net:takeHome(T.pay,26).net}}
+ const an=S.payAnchor?dayIdx(S.payAnchor):weekStartOf(0),e=an+Math.floor((pd-an)/14)*14,s=e-14,T=totals(s,e);return{s,e,gross:T.pay,net:takeHome(T.pay,26,T.flat).net}}
 const shortD=i=>{const d=idxDate(i);return MON[d.getUTCMonth()].slice(0,3)+' '+d.getUTCDate()};
 function shiftVal(d,t){const st=hm(t.start),en=hm(t.end);if(st==null||en==null)return null;const a=d*1440+st;let b=d*1440+en;if(b<=a)b+=1440;
  const f=(b-a-Math.min(b-a,num(t.breakMin)))/(b-a),S=state.settings,base=num(S.baseRate),dm={};let mins=0,hol=0,spill=0,ld=-1,isH=false,dow=0;
@@ -289,12 +291,12 @@ function renderCal(){
  for(let i=0;i<rows*7;i++){const d=first-lead+i,ds=idxStr(d),out=i<lead||i>=lead+dim,ss=(sh[ds]||[]).filter(s=>tm[s.typeId]),es=ev[ds]||[];
   const pi=payInfo(ds);
   g+=`<button class="cell${out?' out':''}${ds===td?' today':''}${holName(ds)?' hol':''}${pi?' payd':''}" data-act="day" data-d="${ds}"><span class="dn">${+ds.slice(8)}</span>${ss.slice(0,2).map(s=>pill(tm[s.typeId],s.ghost)).join('')}${es.length?`<span class="evd">${esc(es.length>1?es.length+' events':es[0].title)}</span>`:''}${pi&&pi.gross>0?`<span class="evd pay">${money0(pi.net)}</span>`:''}</button>`}
- const s=dayIdx(ymd(y,m,1)),e=dayIdx(m===12?ymd(y+1,1,1):ymd(y,m+1,1)),T=totals(s,e),th=takeHome(T.pay,12);
+ const s=dayIdx(ymd(y,m,1)),e=dayIdx(m===12?ymd(y+1,1,1):ymd(y,m+1,1)),T=totals(s,e),th=takeHome(T.pay,12,T.flat);
  const dows=[...Array(7)].map((_,i)=>`<span>${DAYS[(i+S.weekStart)%7]}</span>`).join('');
  return`<div class="hd"><h1 class="ttl">${MON[m-1]} <span>${y}</span></h1><div class="nav"><button class="tb" data-act="today">Today</button><button class="ib" data-act="mon" data-n="-1">${ico('left',20,2.2)}</button><button class="ib" data-act="mon" data-n="1">${ico('right',20,2.2)}</button></div></div>
   <div class="dow">${dows}</div><div class="az"><div class="grid" id="grid">${g}</div>
  <button class="card stats" data-act="tab" data-t="pay" style="width:100%"><div><b>${hrs(T.mins/60)}</b><small>Hours</small></div><div><b>${hrs(T.ot/60)}</b><small>Overtime</small></div><div><b>${money0(T.pay)}</b><small>Gross</small></div><div><b>${money0(th.net)}</b><small>Take-home</small></div></button>
- <div class="card"><button class="row" data-act="ghostOn"><div class="l">Count ghost shifts<small>Off shows only what you really work</small></div><span class="tg${S.ghostOn?' on':''}"></span></button><button class="row act" data-act="maxi">Maximize my pay</button></div></div>`;
+ <div class="card"><button class="row" data-act="ghostOn"><div class="l">Count ghost shifts<small>Off shows only what you really work</small></div><span class="tg${S.ghostOn?' on':''}"></span></button><button class="row act" data-act="maxi">Maximize my pay</button>${undo?`<button class="row act" data-act="undo">Undo ${esc(undo.label)}</button>`:''}<button class="row del" data-act="clrMonth">Clear this month</button></div></div>`;
 }
 function renderPal(){
  if(view.tab!=='cal'){$('#pal').style.display='none';return}
@@ -302,10 +304,10 @@ function renderPal(){
  $('#pal').innerHTML=`<div class="hint">${view.ghostPaint?'Ghost mode: shifts you add are what-ifs, not real':view.paint?'Tap days to add or remove this shift':'Tap a shift, then tap the days you work it'}</div><div class="chips"><button class="chip${view.ghostPaint?' on':''}" data-act="gpaint" style="border-style:dashed;border-color:${view.ghostPaint?'#fff':'var(--tx3)'}">Ghost</button>${state.types.map(t=>`<button class="chip${view.paint===t.id?' on':''}" data-act="paint" data-id="${t.id}"><span class="dot" style="background:${esc(t.color)}"></span>${esc(t.name)}</button>`).join('')}${view.paint?'<button class="chip" data-act="paint" data-id="" style="color:var(--blue)">Done</button>':`<button class="chip" data-act="editType" data-id="" style="color:var(--blue)">${ico('plus',16,2.2)}New</button>`}</div>`;
 }
 function renderPay(){
- const R=payRange(),T=totals(R.s,R.e),H=takeHome(T.pay,R.n),S=state.settings,st=TAX.states[S.state]||{};
+ const R=payRange(),T=totals(R.s,R.e),H=takeHome(T.pay,R.n,T.flat),S=state.settings,st=TAX.states[S.state]||{};
  const row=(l,v,c='',sub='')=>`<div class="row ${c}"><div class="l">${esc(l)}${sub?`<small data-k="${esc(l)}/s">${esc(sub)}</small>`:''}</div><div class="r" data-k="${esc(l)}">${v}</div></div>`;
  const neg=v=>v?'-'+money(v):money(0);
- let ded=row('Gross pay',money(H.gross),'tot')+row('Federal income tax',neg(H.fed),'neg')+row('Social Security',neg(H.ss),'neg')+row('Medicare',neg(H.med),'neg')+row((st.name||'State')+' income tax',st.b?neg(H.state):'None','neg');
+ let ded=row('Gross pay',money(H.gross),'tot')+(T.flat?row('Flat pay in that, not taxed',money(T.flat)):'')+row('Federal income tax',neg(H.fed),'neg')+row('Social Security',neg(H.ss),'neg')+row('Medicare',neg(H.med),'neg')+row((st.name||'State')+' income tax',st.b?neg(H.state):'None','neg');
  for(const it of H.items)ded+=row(it.name,neg(it.amt),'neg');
  ded+=row('Take-home',money(H.net),'tot');
  let hr=row('Hours worked',hrs(T.mins/60),'tot',T.n+(T.n===1?' shift':' shifts'))+row('Regular',hrs((T.mins-T.ot)/60)+' h',' ',money(T.basePay)+' at base');
@@ -328,7 +330,7 @@ function renderPay(){
 }
 function renderTypes(){
  return`<div class="hd"><h1>Shifts</h1><div class="nav"><button class="ib" data-act="editType" data-id="">${ico('plus',20,2.2)}</button></div></div>
- <div class="card" style="margin-top:0">${state.types.map(t=>`<button class="row" data-act="editType" data-id="${t.id}"><span class="sw" style="background:${esc(t.color)};color:${onColor(t.color)}">${ico(t.icon,16,2)||esc((t.short||'').slice(0,2))}</span><div class="l">${esc(t.name)}<small>${fmtT(t.start)} – ${fmtT(t.end)}${num(t.breakMin)?' · '+num(t.breakMin)+' min unpaid break':''}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')||'<div class="row"><div class="l" style="color:var(--tx2)">No shifts yet</div></div>'}</div>
+ <div class="card" style="margin-top:0">${state.types.map(t=>`<button class="row" data-act="editType" data-id="${t.id}"><span class="sw" style="background:${esc(t.color)};color:${onColor(t.color)}">${ico(t.icon,16,2)||esc((t.short||'').slice(0,2))}</span><div class="l">${esc(t.name)}<small>${t.flat?money(num(t.amount))+' flat · not taxed':fmtT(t.start)+' – '+fmtT(t.end)+(num(t.breakMin)?' · '+num(t.breakMin)+' min unpaid break':'')}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')||'<div class="row"><div class="l" style="color:var(--tx2)">No shifts yet</div></div>'}</div>
  <div class="note">These are your shift templates. Pick one on the calendar, then tap days to add it.</div>`;
 }
 function renderSet(){
@@ -379,7 +381,7 @@ function daySheet(ds){return()=>{
  const ss=state.shifts.filter(s=>s.date===ds&&tm[s.typeId]),es=state.events.filter(e=>e.date===ds);
  const pi=payInfo(ds);
  return head(`${DAYL[d.getUTCDay()]}, ${MON[d.getUTCMonth()]} ${d.getUTCDate()}`,'','close','Done','close')+`<div class="sb">${pi?`<div class="card"><div class="row"><div class="l">Payday<small>For ${shortD(pi.s)} – ${shortD(pi.e-1)} · ${money(pi.gross)} gross</small></div><div class="r" style="color:var(--green);font-weight:600">${money(pi.net)}</div></div></div>`:''}
- <div class="card">${ss.map(s=>{const t=tm[s.typeId],r=res[s.id]||{mins:0,pay:0};return`<button class="row" data-act="editShift" data-id="${s.id}"><span class="sw${s.ghost?' gh':''}" style="background:${esc(t.color)};color:${s.ghost?esc(t.color):onColor(t.color)}">${ico(t.icon,16,2)||esc((t.short||'').slice(0,2))}</span><div class="l">${esc(t.name)}${s.ghost?' (ghost)':''}<small>${fmtT(s.start||t.start)} – ${fmtT(s.end||t.end)} · ${s.ghost&&!state.settings.ghostOn?'not counted':hrs(r.mins/60)+' h'}${num(state.settings.baseRate)?' · '+money(r.pay):''}</small></div><span class="chev">${ico('right',16,2)}</span></button>`}).join('')}
+ <div class="card">${ss.map(s=>{const t=tm[s.typeId],r=res[s.id]||{mins:0,pay:0};return`<button class="row" data-act="editShift" data-id="${s.id}"><span class="sw${s.ghost?' gh':''}" style="background:${esc(t.color)};color:${s.ghost?esc(t.color):onColor(t.color)}">${ico(t.icon,16,2)||esc((t.short||'').slice(0,2))}</span><div class="l">${esc(t.name)}${s.ghost?' (ghost)':''}<small>${t.flat?'Flat pay · not taxed':fmtT(s.start||t.start)+' – '+fmtT(s.end||t.end)} · ${s.ghost&&!state.settings.ghostOn?'not counted':t.flat?money(r.pay):hrs(r.mins/60)+' h'}${t.flat?'<!--':''}${num(state.settings.baseRate)?' · '+money(r.pay):''}${t.flat?'-->':''}</small></div><span class="chev">${ico('right',16,2)}</span></button>`}).join('')}
  <div class="row"><div class="l" style="flex:none;color:var(--tx2)">Add</div><div class="opts" style="flex:1">${state.types.map(t=>`<button class="opt" style="color:${esc(t.color)}" data-act="addShift" data-d="${ds}" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div></div>
  <div class="sec">Events</div><div class="card">${es.map(e=>`<button class="row" data-act="editEvent" data-id="${e.id}"><div class="l">${esc(e.title)}<small>${e.start?fmtT(e.start)+(e.end?' – '+fmtT(e.end):''):'All day'}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')}<button class="row act" data-act="editEvent" data-id="" data-d="${ds}">Add event</button></div>
  <div class="card"><button class="row" data-act="holiday" data-d="${ds}"><div class="l">Holiday pay<small>${hol?esc(hol)+' · paid':'Hours on this day are paid'} at ${num(state.settings.holidayMult)}x</small></div><span class="tg${hol?' on':''}"></span></button></div></div>`}}
@@ -398,49 +400,53 @@ const A={
  addShift(d){state.shifts.push({id:uid(),date:d.d,typeId:d.id});commit()},
  holiday(d,el){const was=!!holName(d.d);el.querySelector('.tg').classList.toggle('on');state.holidays=state.holidays.filter(h=>h.date!==d.d);holC={};
   if(was&&holName(d.d))state.holidays.push({date:d.d,name:'OFF'});if(!was&&!holName(d.d))state.holidays.push({date:d.d,name:''});setTimeout(commit,220)},
+ undo(){if(!undo)return;state.shifts=undo.shifts;const l=undo.label;undo=null;commit();toast('Undid '+l)},
+ clrMonth(){const p=ymd(view.y,view.m,1).slice(0,7),n=state.shifts.filter(s=>s.date.startsWith(p)).length;if(!n){toast('No shifts this month');return}
+  if(!confirm(`Clear all ${n} shifts in ${MON[view.m-1]} ${view.y}?`))return;snap('clear month');state.shifts=state.shifts.filter(s=>!s.date.startsWith(p));commit();toast(n+' shifts cleared')},
+ tpay(d){draft.flat=d.k==='flat';renderSheet()},
  sghost(d,el){draft.ghost=!draft.ghost;el.querySelector('.tg').classList.toggle('on')},
  gpaint(){view.ghostPaint=!view.ghostPaint;renderPal()},
  ghostOn(d,el){state.settings.ghostOn=!state.settings.ghostOn;el.querySelector('.tg').classList.toggle('on');setTimeout(()=>{cache=null;saveLocal();render(view.tab==='pay'?'flip':undefined)},200)},
  maxi(){const S=state.settings,an=S.payAnchor?dayIdx(S.payAnchor):weekStartOf(0),t=dayIdx(todayStr()),ref=(view.y===+todayStr().slice(0,4)&&view.m===+todayStr().slice(5,7))?t:dayIdx(ymd(view.y,view.m,1));
-  draft={start:an+Math.floor((ref-an)/14)*14,off1:3,off2:3,run:3,hol:true,types:state.types.map(t=>t.id)};
+  draft={start:an+Math.floor((ref-an)/14)*14,off1:3,off2:3,run:3,hol:true,types:state.types.filter(t=>!t.flat).map(t=>t.id)};
   const stp=(l,k)=>`<div class="row"><div class="l">${l}</div><div class="stp"><button class="opt" data-act="step" data-k="${k}" data-n="-1">−</button><b>${draft[k]}</b><button class="opt" data-act="step" data-k="${k}" data-n="1">+</button></div></div>`;
-  openSheet(()=>head('Maximize my pay','Cancel','close','','close')+`<div class="sb"><div class="card"><div class="row"><div class="l">Pay period<small>${shortD(draft.start)} – ${shortD(draft.start+13)}</small></div><div class="stp"><button class="ib" data-act="mxp" data-n="-1">${ico('left',18,2.2)}</button><button class="ib" data-act="mxp" data-n="1">${ico('right',18,2.2)}</button></div></div>${stp('Days off in week 1','off1')}${stp('Days off in week 2','off2')}${stp('Most days in a row','run')}<button class="row" data-act="mxh"><div class="l">Work holidays</div><span class="tg${draft.hol?' on':''}"></span></button><div class="row"><div class="l" style="flex:none">Use</div><div class="opts" style="flex:1">${state.types.map(t=>`<button class="opt${draft.types.includes(t.id)?' on':''}" data-act="mxt" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div></div>
+  openSheet(()=>head('Maximize my pay','Cancel','close','','close')+`<div class="sb"><div class="card"><div class="row"><div class="l">Pay period<small>${shortD(draft.start)} – ${shortD(draft.start+13)}</small></div><div class="stp"><button class="ib" data-act="mxp" data-n="-1">${ico('left',18,2.2)}</button><button class="ib" data-act="mxp" data-n="1">${ico('right',18,2.2)}</button></div></div>${stp('Days off in week 1','off1')}${stp('Days off in week 2','off2')}${stp('Most days in a row','run')}<button class="row" data-act="mxh"><div class="l">Work holidays</div><span class="tg${draft.hol?' on':''}"></span></button><div class="row"><div class="l" style="flex:none">Use</div><div class="opts" style="flex:1">${state.types.filter(t=>!t.flat).map(t=>`<button class="opt${draft.types.includes(t.id)?' on':''}" data-act="mxt" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div></div>
   <div class="card"><button class="row act" data-act="runMax">Fill with ghost shifts</button></div><div class="card"><button class="row del" data-act="clrGhost">Remove ghost shifts in this period</button></div>
   <div class="note">Adds ghost shifts only, picked to make the most money with your overtime, differentials and holidays. Real shifts stay and count as worked days. It leaves at least 8 hours between shifts.</div></div>`)},
  step(d){const k=d.k,mx=k==='run'?14:7,mn=k==='run'?1:0;draft[k]=Math.max(mn,Math.min(mx,draft[k]+ +d.n));renderSheet()},
  mxp(d){draft.start+=14*+d.n;renderSheet()},
  mxh(d,el){draft.hol=!draft.hol;el.querySelector('.tg').classList.toggle('on')},
  mxt(d){const i=draft.types.indexOf(d.id);if(i>=0)draft.types.splice(i,1);else draft.types.push(d.id);renderSheet()},
- clrGhost(){const a=draft.start,n=state.shifts.length;state.shifts=state.shifts.filter(s=>!(s.ghost&&dayIdx(s.date)>=a&&dayIdx(s.date)<a+14));toast(n-state.shifts.length+' ghost shifts removed');closeSheet();commit()},
+ clrGhost(){snap('remove ghosts');const a=draft.start,n=state.shifts.length;state.shifts=state.shifts.filter(s=>!(s.ghost&&dayIdx(s.date)>=a&&dayIdx(s.date)<a+14));toast(n-state.shifts.length+' ghost shifts removed');closeSheet();commit()},
  runMax(){if(!num(state.settings.baseRate)){toast('Set your base pay in Settings first');return}if(!draft.types.length){toast('Pick at least one shift to use');return}
-  const o=draft,picks=maximize(o);if(!picks){toast('No schedule fits those limits');return}
+  const o=draft,picks=maximize(o);if(!picks){toast('No schedule fits those limits');return}snap('maximize');
   state.shifts=state.shifts.filter(s=>!(s.ghost&&dayIdx(s.date)>=o.start&&dayIdx(s.date)<o.start+14)).concat(picks);state.settings.ghostOn=true;
   const dt=idxDate(o.start);view.y=dt.getUTCFullYear();view.m=dt.getUTCMonth()+1;closeSheet();commit();
-  const T=totals(o.start,o.start+14);toast(`${picks.length} ghost shifts added · ${money0(T.pay)} gross, about ${money0(takeHome(T.pay,26).net)} take-home`)},
+  const T=totals(o.start,o.start+14);toast(`${picks.length} ghost shifts added · ${money0(T.pay)} gross, about ${money0(takeHome(T.pay,26,T.flat).net)} take-home`)},
  editHol(d){const h=d.i===''?null:state.holidays[+d.i];draft=h?{i:+d.i,name:h.name,date:h.date,yearly:!!h.yearly}:{i:-1,name:'',date:todayStr(),yearly:false};
   openSheet(()=>head(draft.i<0?'New holiday':'Holiday','Cancel','close','Save','saveHol')+`<div class="sb"><div class="card">${fin('Name','name','type="text" placeholder="Holiday"')}${fin('Date','date','type="date"')}<button class="row" data-act="hyr"><div class="l">Every year</div><span class="tg${draft.yearly?' on':''}"></span></button></div><div class="note">Hours worked on this day are paid at ${num(state.settings.holidayMult)}x.</div>${draft.i<0?'':'<div class="card"><button class="row del" data-act="delHol">Delete holiday</button></div>'}</div>`)},
  hyr(d,el){draft.yearly=!draft.yearly;el.querySelector('.tg').classList.toggle('on')},
  saveHol(){if(!draft.date){toast('Pick a date');return}const h={date:draft.date,name:draft.name.trim()==='OFF'?'':draft.name.trim(),yearly:draft.yearly};if(draft.i<0){state.holidays=state.holidays.filter(x=>x.date!==h.date);state.holidays.push(h)}else state.holidays[draft.i]=h;closeSheet();commit()},
  delHol(){state.holidays.splice(draft.i,1);closeSheet();commit()},
  ush(d,el){const S=state.settings,o=S.holOff||(S.holOff=[]),i=o.indexOf(d.n);if(i>=0)o.splice(i,1);else o.push(d.n);el.querySelector('.tg').classList.toggle('on');setTimeout(commit,220)},
- editShift(d){const s=state.shifts.find(x=>x.id===d.id),t=typeMap()[s.typeId];draft={id:s.id,date:s.date,typeId:s.typeId,start:s.start||t.start,end:s.end||t.end,breakMin:(s.breakMin===''||s.breakMin==null)?t.breakMin:s.breakMin,note:s.note||'',ghost:!!s.ghost};
-  openSheet(()=>head(typeMap()[draft.typeId].name+' shift','Back','backDay','Save','saveShift')+`<div class="sb"><div class="card"><div class="row"><div class="l" style="flex:none">Shift</div><div class="opts" style="flex:1">${state.types.map(t=>`<button class="opt${draft.typeId===t.id?' on':''}" data-act="setType" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>${fin('Date','date','type="date"')}${fin('Starts','start','type="time"')}${fin('Ends','end','type="time"')}${fin('Unpaid break (min)','breakMin',dec)}<button class="row" data-act="sghost"><div class="l">Ghost shift<small>A what-if you are not really working</small></div><span class="tg${draft.ghost?' on':''}"></span></button></div><div class="card"><label class="row"><input class="wide" style="text-align:left" data-f="note" value="${esc(draft.note)}" placeholder="Note" type="text"></label></div><div class="card"><button class="row del" data-act="delShift">Delete shift</button></div></div>`)},
- setType(d){const t=typeMap()[d.id];draft.typeId=d.id;draft.start=t.start;draft.end=t.end;draft.breakMin=t.breakMin;renderSheet()},
+ editShift(d){const s=state.shifts.find(x=>x.id===d.id),t=typeMap()[s.typeId];draft={id:s.id,date:s.date,typeId:s.typeId,start:s.start||t.start,end:s.end||t.end,breakMin:(s.breakMin===''||s.breakMin==null)?t.breakMin:s.breakMin,note:s.note||'',ghost:!!s.ghost,amount:(s.amount===''||s.amount==null)?(t.amount??''):s.amount};
+  openSheet(()=>head(typeMap()[draft.typeId].name+' shift','Back','backDay','Save','saveShift')+`<div class="sb"><div class="card"><div class="row"><div class="l" style="flex:none">Shift</div><div class="opts" style="flex:1">${state.types.map(t=>`<button class="opt${draft.typeId===t.id?' on':''}" data-act="setType" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>${fin('Date','date','type="date"')}${typeMap()[draft.typeId].flat?fin('Dollars','amount',dec):fin('Starts','start','type="time"')+fin('Ends','end','type="time"')+fin('Unpaid break (min)','breakMin',dec)}<button class="row" data-act="sghost"><div class="l">Ghost shift<small>A what-if you are not really working</small></div><span class="tg${draft.ghost?' on':''}"></span></button></div><div class="card"><label class="row"><input class="wide" style="text-align:left" data-f="note" value="${esc(draft.note)}" placeholder="Note" type="text"></label></div><div class="card"><button class="row del" data-act="delShift">Delete shift</button></div></div>`)},
+ setType(d){const t=typeMap()[d.id];draft.typeId=d.id;draft.start=t.start;draft.end=t.end;draft.breakMin=t.breakMin;draft.amount=t.amount??'';renderSheet()},
  backDay(){draft=null;openSheet(daySheet(A._day))},
  saveShift(){const s=state.shifts.find(x=>x.id===draft.id),t=typeMap()[draft.typeId];if(!draft.date)return;s.date=draft.date;s.typeId=draft.typeId;
-  s.start=draft.start&&draft.start!==t.start?draft.start:'';s.end=draft.end&&draft.end!==t.end?draft.end:'';s.breakMin=num(draft.breakMin)!==num(t.breakMin)?num(draft.breakMin):'';s.note=draft.note;if(draft.ghost)s.ghost=true;else delete s.ghost;const ds=s.date;draft=null;sheetFn=daySheet(ds);commit()},
+  if(t.flat){s.start='';s.end='';s.breakMin='';s.amount=num(draft.amount)!==num(t.amount)?num(draft.amount):''}else{delete s.amount;s.start=draft.start&&draft.start!==t.start?draft.start:'';s.end=draft.end&&draft.end!==t.end?draft.end:'';s.breakMin=num(draft.breakMin)!==num(t.breakMin)?num(draft.breakMin):''}s.note=draft.note;if(draft.ghost)s.ghost=true;else delete s.ghost;const ds=s.date;draft=null;sheetFn=daySheet(ds);commit()},
  delShift(){const s=state.shifts.find(x=>x.id===draft.id);state.shifts=state.shifts.filter(x=>x.id!==draft.id);draft=null;sheetFn=daySheet(s.date);commit()},
  editEvent(d){const e=state.events.find(x=>x.id===d.id);draft=e?{...e}:{id:'',date:d.d,title:'',start:'',end:'',note:''};
   openSheet(()=>head(draft.id?'Event':'New event','Back','backDay','Save','saveEvent')+`<div class="sb"><div class="card"><label class="row"><input class="wide" style="text-align:left" data-f="title" value="${esc(draft.title)}" placeholder="Title" type="text"></label>${fin('Date','date','type="date"')}${fin('Starts','start','type="time"')}${fin('Ends','end','type="time"')}</div><div class="note">Leave the times empty for an all-day event.</div><div class="card"><label class="row"><input class="wide" style="text-align:left" data-f="note" value="${esc(draft.note)}" placeholder="Note" type="text"></label></div>${draft.id?'<div class="card"><button class="row del" data-act="delEvent">Delete event</button></div>':''}</div>`)},
  saveEvent(){if(!draft.title.trim()||!draft.date){toast('Add a title');return}if(draft.id)Object.assign(state.events.find(x=>x.id===draft.id),draft);else state.events.push({...draft,id:uid()});const ds=draft.date;draft=null;sheetFn=daySheet(ds);commit()},
  delEvent(){const ds=draft.date;state.events=state.events.filter(x=>x.id!==draft.id);draft=null;sheetFn=daySheet(ds);commit()},
- editType(d){const t=state.types.find(x=>x.id===d.id);draft=t?{...t}:{id:'',name:'',short:'',start:'07:00',end:'19:30',breakMin:30,color:COLORS[state.types.length%COLORS.length],icon:''};
-  openSheet(()=>head(draft.id?'Edit shift':'New shift','Cancel','close','Save','saveType')+`<div class="sb"><div class="card">${fin('Name','name','type="text" placeholder="Day"')}${fin('Short label','short','type="text" maxlength="3" placeholder="D"')}${fin('Starts','start','type="time"')}${fin('Ends','end','type="time"')}${fin('Unpaid break (min)','breakMin',dec)}</div>
+ editType(d){const t=state.types.find(x=>x.id===d.id);draft=t?{amount:'',...t}:{id:'',name:'',short:'',start:'07:00',end:'19:30',breakMin:30,color:COLORS[state.types.length%COLORS.length],icon:'',flat:false,amount:''};
+  openSheet(()=>head(draft.id?'Edit shift':'New shift','Cancel','close','Save','saveType')+`<div class="sb"><div class="card">${fin('Name','name','type="text" placeholder="Day"')}${fin('Short label','short','type="text" maxlength="3" placeholder="D"')}<div class="row"><div class="l">Paid</div><div class="opts"><button class="opt${draft.flat?'':' on'}" data-act="tpay" data-k="hour">By the hour</button><button class="opt${draft.flat?' on':''}" data-act="tpay" data-k="flat">Flat amount</button></div></div>${draft.flat?fin('Dollars per shift','amount',dec):fin('Starts','start','type="time"')+fin('Ends','end','type="time"')+fin('Unpaid break (min)','breakMin',dec)}</div>${draft.flat?'<div class="note">For a second job or side work. The amount is added to your pay as is, with no taxes, overtime or differentials.</div>':''}
   <div class="sec">Color</div><div class="card"><div class="sws">${COLORS.map(c=>`<button style="background:${c}" class="${draft.color===c?'on':''}" data-act="color" data-c="${c}"></button>`).join('')}<label>${ico('plus',16,2)}<input type="color" data-f="color" value="${esc(draft.color)}" aria-label="Custom color"></label></div></div>
   <div class="sec">Symbol</div><div class="card"><div class="row"><div class="l"><span class="pill pv" style="width:64px;height:24px;font-size:13px;background:${esc(draft.color)};color:${onColor(draft.color)}">${ico(draft.icon,13,2.2)}${esc(draft.short||draft.name.slice(0,3)||'D')}</span></div><div class="opts">${[['','None'],['sun',ico('sun',18)],['sunset',ico('sunset',18)],['moon',ico('moon',18)]].map(([k,l])=>`<button class="opt${draft.icon===k?' on':''}" data-act="icon" data-i="${k}">${l}</button>`).join('')}</div></div></div>
   ${draft.id?'<div class="card"><button class="row del" data-act="delType">Delete shift</button></div>':''}</div>`)},
  color(d){draft.color=d.c;renderSheet()},icon(d){draft.icon=d.i;renderSheet()},
- saveType(){if(!draft.name.trim()){toast('Add a name');return}if(hm(draft.start)==null||hm(draft.end)==null){toast('Set the start and end time');return}draft.breakMin=num(draft.breakMin);draft.short=draft.short||draft.name.trim()[0].toUpperCase();
+ saveType(){if(!draft.name.trim()){toast('Add a name');return}if(draft.flat){draft.amount=num(draft.amount);draft.start='';draft.end='';draft.breakMin=0}else{delete draft.flat;draft.amount='';if(hm(draft.start)==null||hm(draft.end)==null){toast('Set the start and end time');return}}draft.breakMin=num(draft.breakMin);draft.short=draft.short||draft.name.trim()[0].toUpperCase();
   if(draft.id)Object.assign(state.types.find(x=>x.id===draft.id),draft);else state.types.push({...draft,id:uid()});closeSheet();commit()},
  delType(){const n=state.shifts.filter(s=>s.typeId===draft.id).length;if(!confirm(n?`Delete this shift and the ${n} calendar entries that use it?`:'Delete this shift?'))return;state.shifts=state.shifts.filter(s=>s.typeId!==draft.id);state.types=state.types.filter(x=>x.id!==draft.id);closeSheet();commit()},
  editDiff(d){const x=state.diffs.find(q=>q.id===d.id);draft=x?{...x,days:[...(x.days||[])]}:{id:'',name:'',kind:'$',amount:'',from:'',to:'',days:[]};
@@ -487,10 +493,10 @@ const pDate=v=>{v=String(v??'').trim();let m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec
 const pTime=v=>{const m=/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*([ap])?\.?m?\.?$/i.exec(String(v??'').trim());if(!m)return'';let h=+m[1];const ap=(m[3]||'').toLowerCase();if(ap==='p'&&h<12)h+=12;if(ap==='a'&&h===12)h=0;return h>23?'':pad(h)+':'+(m[2]||'00')};
 function toTabs(){const S=state.settings,tm=typeMap();return{
  'Settings':[{'Base Pay':S.baseRate,'Overtime After Hours':S.otAfter,'Overtime Multiplier':S.otMult,'Holiday Multiplier':S.holidayMult,'Week Starts':DAYL[S.weekStart],'State':S.state,'Filing Status':S.filing==='married'?'Married':'Single','Pay Period Start':S.payAnchor,'Payday':S.payDay||'','Holidays Off':(S.holOff||[]).join(', ')}],
- 'Shift Types':state.types.map(t=>({'Name':t.name,'Short':t.short,'Start':t.start,'End':t.end,'Break Minutes':t.breakMin,'Color':t.color,'Icon':t.icon,'ID':t.id})),
+ 'Shift Types':state.types.map(t=>({'Name':t.name,'Short':t.short,'Start':t.start,'End':t.end,'Break Minutes':t.breakMin,'Color':t.color,'Icon':t.icon,'ID':t.id,'Flat Amount':t.flat?num(t.amount):''})),
  'Differentials':state.diffs.map(d=>({'Name':d.name,'Kind':d.kind==='%'?'Percent':'Dollars per hour','Amount':d.amount,'From':d.from,'To':d.to,'Days':d.days&&d.days.length?d.days.map(i=>DAYS[i]).join(', '):'Every day','ID':d.id})),
  'Deductions':state.deductions.map(d=>({'Name':d.name,'Kind':d.kind==='%'?'Percent':'Dollars','Amount':d.amount,'Per':d.kind==='%'?'':d.per,'Type':{pre:'Before tax',ret:'Before tax retirement',post:'After tax'}[d.type],'ID':d.id})),
- 'Shifts':state.shifts.filter(s=>tm[s.typeId]).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0).map(s=>({'Date':s.date,'Shift':tm[s.typeId].name,'Start':s.start||'','End':s.end||'','Break Minutes':s.breakMin===''||s.breakMin==null?'':s.breakMin,'Note':s.note||'','ID':s.id,'Ghost':s.ghost?'Yes':''})),
+ 'Shifts':state.shifts.filter(s=>tm[s.typeId]).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0).map(s=>({'Date':s.date,'Shift':tm[s.typeId].name,'Start':s.start||'','End':s.end||'','Break Minutes':s.breakMin===''||s.breakMin==null?'':s.breakMin,'Note':s.note||'','ID':s.id,'Ghost':s.ghost?'Yes':'','Amount':s.amount===''||s.amount==null?'':s.amount})),
  'Events':state.events.map(e=>({'Date':e.date,'Title':e.title,'Start':e.start||'','End':e.end||'','Note':e.note||'','ID':e.id})),
  'Holidays':state.holidays.map(h=>({'Date':h.date,'Name':h.name||'','Every Year':h.yearly?'Yes':''}))}}
 function fromTabs(T){
@@ -499,11 +505,11 @@ function fromTabs(T){
  if(s0){const S=state.settings,wi=DAYL.findIndex(d=>d.toLowerCase()===String(s0['Week Starts']||'').trim().toLowerCase());
   S.baseRate=num(s0['Base Pay']);S.otAfter=num(s0['Overtime After Hours']);S.otMult=num(s0['Overtime Multiplier'])||1.5;S.holidayMult=num(s0['Holiday Multiplier'])||1;S.weekStart=wi<0?0:wi;
   const sc=String(s0['State']||'').trim().toUpperCase();if(TAX.states[sc])S.state=sc;S.filing=/married/i.test(s0['Filing Status']||'')?'married':'single';S.payAnchor=pDate(s0['Pay Period Start']);S.payDay=pDate(s0['Payday']);const ho=String(s0['Holidays Off']||'').toLowerCase();S.holOff=USH.map(h=>h[0]).filter(n=>ho.includes(n.toLowerCase()))}
- const types=(T['Shift Types']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>({id:id(r['ID']),name:String(r['Name']).trim(),short:String(r['Short']||'').trim()||String(r['Name']).trim()[0].toUpperCase(),start:pTime(r['Start'])||'07:00',end:pTime(r['End'])||'19:00',breakMin:num(r['Break Minutes']),color:/^#[0-9a-f]{6}$/i.test(String(r['Color']).trim())?String(r['Color']).trim():'#8e8e93',icon:['sun','moon','sunset'].includes(String(r['Icon']).trim().toLowerCase())?String(r['Icon']).trim().toLowerCase():''}));
+ const types=(T['Shift Types']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>{const fa=String(r['Flat Amount']??'').trim(),o=({id:id(r['ID']),name:String(r['Name']).trim(),short:String(r['Short']||'').trim()||String(r['Name']).trim()[0].toUpperCase(),start:pTime(r['Start'])||(fa!==''?'':'07:00'),end:pTime(r['End'])||(fa!==''?'':'19:00'),breakMin:num(r['Break Minutes']),color:/^#[0-9a-f]{6}$/i.test(String(r['Color']).trim())?String(r['Color']).trim():'#8e8e93',icon:['sun','moon','sunset'].includes(String(r['Icon']).trim().toLowerCase())?String(r['Icon']).trim().toLowerCase():''});if(fa!==''){o.flat=true;o.amount=num(fa)}return o});
  const byName=n=>{n=String(n||'').trim().toLowerCase();let t=types.find(t=>t.name.toLowerCase()===n)||types.find(t=>n&&(t.name.toLowerCase().startsWith(n)||n.startsWith(t.name.toLowerCase())));
   if(!t&&n){t={id:uid(),name:String(n)[0].toUpperCase()+String(n).slice(1),short:n[0].toUpperCase(),start:'07:00',end:'19:00',breakMin:30,color:'#8e8e93',icon:''};types.push(t);fix=true}return t};
  state.types=types;
- state.shifts=(T['Shifts']||[]).map(r=>{const d=pDate(r['Date']),t=byName(r['Shift']);if(!d||!t)return null;const b=String(r['Break Minutes']??'').trim();const o={id:id(r['ID']),date:d,typeId:t.id,start:pTime(r['Start']),end:pTime(r['End']),breakMin:b===''?'':num(b),note:String(r['Note']||'')};if(/^y/i.test(String(r['Ghost']||'').trim()))o.ghost=true;return o}).filter(Boolean);
+ state.shifts=(T['Shifts']||[]).map(r=>{const d=pDate(r['Date']),t=byName(r['Shift']);if(!d||!t)return null;const b=String(r['Break Minutes']??'').trim();const o={id:id(r['ID']),date:d,typeId:t.id,start:pTime(r['Start']),end:pTime(r['End']),breakMin:b===''?'':num(b),note:String(r['Note']||'')};if(/^y/i.test(String(r['Ghost']||'').trim()))o.ghost=true;const am=String(r['Amount']??'').trim();if(am!=='')o.amount=num(am);return o}).filter(Boolean);
  state.diffs=(T['Differentials']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>({id:id(r['ID']),name:String(r['Name']).trim(),kind:/percent|%/i.test(r['Kind'])?'%':'$',amount:num(r['Amount']),from:pTime(r['From']),to:pTime(r['To']),days:DAYS.map((d,i)=>new RegExp(d,'i').test(r['Days']||'')?i:-1).filter(i=>i>=0)}));
  state.deductions=(T['Deductions']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>({id:id(r['ID']),name:String(r['Name']).trim(),kind:/percent|%/i.test(r['Kind'])?'%':'$',amount:num(r['Amount']),per:PER[String(r['Per']||'').trim().toLowerCase()]?String(r['Per']).trim().toLowerCase():'2 weeks',type:/retire/i.test(r['Type'])?'ret':/after/i.test(r['Type'])?'post':'pre'}));
  state.events=(T['Events']||[]).map(r=>{const d=pDate(r['Date']);if(!d||!String(r['Title']||'').trim())return null;return{id:id(r['ID']),date:d,title:String(r['Title']).trim(),start:pTime(r['Start']),end:pTime(r['End']),note:String(r['Note']||'')}}).filter(Boolean);
