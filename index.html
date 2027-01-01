@@ -76,7 +76,9 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
 @keyframes slideR{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
 @keyframes sel{from{opacity:.5;transform:scale(.92)}to{opacity:1;transform:none}}
 @keyframes fade{from{opacity:0}to{opacity:1}}
-main[data-anim=tab]>*,main[data-anim=fade] .az,main[data-anim=fade] .ttl{animation:fade .24s ease-out both}
+main[data-anim=tab]>*{animation:fade .24s ease-out both}
+main[data-anim=flip] .ttl{animation:swap .24s ease-out}
+.row .r,.big b,.stats b{font-variant-numeric:tabular-nums}
 main[data-anim=left] .az{animation:slideL .26s ease-out both}main[data-anim=right] .az{animation:slideR .26s ease-out both}
 main[data-anim=left] .ttl,main[data-anim=right] .ttl{animation:fade .24s ease-out}
 .opt.just,.chip.just,.sws .just,.cell.just .pill,.row.just .r{animation:sel .22s ease-out}
@@ -269,7 +271,7 @@ function renderPal(){
 }
 function renderPay(){
  const R=payRange(),T=totals(R.s,R.e),H=takeHome(T.pay,R.n),S=state.settings,st=TAX.states[S.state]||{};
- const row=(l,v,c='',sub='')=>`<div class="row ${c}"><div class="l">${esc(l)}${sub?`<small>${esc(sub)}</small>`:''}</div><div class="r">${v}</div></div>`;
+ const row=(l,v,c='',sub='')=>`<div class="row ${c}"><div class="l">${esc(l)}${sub?`<small data-k="${esc(l)}/s">${esc(sub)}</small>`:''}</div><div class="r" data-k="${esc(l)}">${v}</div></div>`;
  const neg=v=>v?'-'+money(v):money(0);
  let ded=row('Gross pay',money(H.gross),'tot')+row('Federal income tax',neg(H.fed),'neg')+row('Social Security',neg(H.ss),'neg')+row('Medicare',neg(H.med),'neg')+row((st.name||'State')+' income tax',st.b?neg(H.state):'None','neg');
  for(const it of H.items)ded+=row(it.name,neg(it.amt),'neg');
@@ -285,7 +287,7 @@ function renderPay(){
  <div class="seg"><span class="thumb"></span>${['week','2 weeks','month','year'].map(p=>`<button class="${view.pm===p?'on':''}" data-act="pm" data-p="${p}">${p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div>
  <div class="rng"><button class="ib" data-act="pnav" data-n="-1">${ico('left',20,2.2)}</button><b class="ttl">${R.label}</b><button class="ib" data-act="pnav" data-n="1">${ico('right',20,2.2)}</button></div><div class="az">
  ${num(S.baseRate)?'':`<button class="card row act" data-act="tab" data-t="set">Set your base pay in Settings</button>`}
- <div class="card big"><small>Estimated take-home</small><b>${money(H.net)}</b><small>${money(H.gross)} before taxes and deductions</small></div>
+ <div class="card big"><small>Estimated take-home</small><b data-k="net">${money(H.net)}</b><small data-k="gross">${money(H.gross)} before taxes and deductions</small></div>
  <div class="card">${ded}</div>
  <div class="card">${hr}</div>
  ${wk?`<div class="sec">Weeks</div><div class="card">${wk}</div><div class="note">Overtime is counted per full week, even when the week crosses into another month.</div>`:''}
@@ -320,11 +322,18 @@ function render(anim){
  const f={cal:renderCal,pay:renderPay,types:renderTypes,set:renderSet}[view.tab],main=$('#main'),st=main.scrollTop;
  main.innerHTML=f();main.scrollTop=anim==='tab'?0:st;renderPal();
  clearTimeout(render.t);if(typeof anim==='string'){main.dataset.anim=anim;render.t=setTimeout(()=>delete main.dataset.anim,600)}else delete main.dataset.anim;
+ if(view.tab==='pay'){const prev=render.prev||{},now={};main.querySelectorAll('[data-k]').forEach(el=>{const k=el.dataset.k,t=el.textContent;now[k]=t;if(anim==='flip'&&prev[k]!=null&&prev[k]!==t)flip(el,prev[k],t)});render.prev=now}else render.prev=null;
  const th=$('.seg .thumb');if(th){const i=['week','2 weeks','month','year'].indexOf(view.pm),p=view.pmPrev==null?i:view.pmPrev;th.style.transition='none';th.style.transform=`translateX(${p*100}%)`;th.getBoundingClientRect();th.style.transition='';th.style.transform=`translateX(${i*100}%)`;view.pmPrev=i}
  const nv=$('#nav');if(!nv.children.length)nv.innerHTML=TABS.map(([k,l,i])=>`<button data-act="tab" data-t="${k}">${ico(i,24,1.7)}${l}</button>`).join('');
  [...nv.children].forEach(b=>b.classList.toggle('on',b.dataset.t===view.tab));
  if(sheetFn)renderSheet();
 }
+function flip(el,from,to){
+ const m=/^([^0-9]*)([0-9][0-9,]*\.?[0-9]*)(.*)$/.exec(to),m0=/^([^0-9]*)([0-9][0-9,]*\.?[0-9]*)/.exec(from);if(!m||!m0)return;
+ const b=+m[2].replace(/,/g,''),a=+m0[2].replace(/,/g,''),dec=(m[2].split('.')[1]||'').length,t0=performance.now(),D=420;
+ const step=t=>{if(!el.isConnected)return;const p=Math.min(1,(t-t0)/D),e=1-Math.pow(1-p,3);
+  el.textContent=p<1?m[1]+(a+(b-a)*e).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec})+m[3]:to;if(p<1)requestAnimationFrame(step)};
+ requestAnimationFrame(step)}
 function openSheet(fn,quiet){sheetFn=fn;renderSheet();$('#sheet').classList.toggle('enter',!quiet&&!document.body.classList.contains('open'));document.body.classList.add('open')}
 function renderSheet(){const sb=$('#sheet .sb'),st=sb?sb.scrollTop:0;$('#sheet').innerHTML=sheetFn();const n=$('#sheet .sb');if(n)n.scrollTop=st}
 function closeSheet(){$('#sheet').classList.remove('enter');document.body.classList.remove('open');sheetFn=null;draft=null}
@@ -344,11 +353,11 @@ function daySheet(ds){return()=>{
 const A={
  tab(d){if(view.tab===d.t)return;view.tab=d.t;view.paint=null;render('tab')},
  mon(d){let m=view.m+ +d.n,y=view.y;if(m<1){m=12;y--}if(m>12){m=1;y++}view.m=m;view.y=y;render(+d.n>0?'left':'right')},
- today(){const t=todayStr();view.y=+t.slice(0,4);view.m=+t.slice(5,7);render('fade')},
- pm(d){if(view.pm===d.p)return;view.pm=d.p;render('fade')},
+ today(){const t=todayStr();view.y=+t.slice(0,4);view.m=+t.slice(5,7);render()},
+ pm(d){if(view.pm===d.p)return;view.pm=d.p;render('flip')},
  pnav(d){const n=+d.n,dt=idxDate(view.pd),y=dt.getUTCFullYear(),m=dt.getUTCMonth();
   if(view.pm==='week')view.pd+=7*n;else if(view.pm==='2 weeks')view.pd+=14*n;else if(view.pm==='year')view.pd=dayIdx(ymd(y+n,7,1));
-  else{const x=new Date(Date.UTC(y,m+n,15));view.pd=Math.round(x/864e5)}render('fade')},
+  else{const x=new Date(Date.UTC(y,m+n,15));view.pd=Math.round(x/864e5)}render('flip')},
  paint(d){view.paint=view.paint===d.id?null:(d.id||null);renderPal()},
  day(d){if(view.paint){const i=state.shifts.findIndex(s=>s.date===d.d&&s.typeId===view.paint);if(i>=0)state.shifts.splice(i,1);else state.shifts.push({id:uid(),date:d.d,typeId:view.paint});commit()}else openSheet(daySheet(d.d),true)},
  close(){closeSheet()},
