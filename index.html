@@ -371,8 +371,8 @@ function flip(el,from,to){
  const step=t=>{if(!el.isConnected)return;const p=Math.min(1,(t-t0)/D),e=1-Math.pow(1-p,3);
   el.textContent=p<1?m[1]+(a+(b-a)*e).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec})+m[3]:to;if(p<1)requestAnimationFrame(step)};
  requestAnimationFrame(step)}
-function openSheet(fn,quiet){sheetFn=fn;renderSheet();$('#sheet').classList.toggle('enter',!quiet&&!document.body.classList.contains('open'));document.body.classList.add('open')}
-function renderSheet(){const sb=$('#sheet .sb'),st=sb?sb.scrollTop:0;$('#sheet').innerHTML=sheetFn();const n=$('#sheet .sb');if(n)n.scrollTop=st}
+function openSheet(fn,quiet){sheetFn=fn;renderSheet(true);$('#sheet').classList.toggle('enter',!quiet&&!document.body.classList.contains('open'));document.body.classList.add('open')}
+function renderSheet(first){if(!first)$('#sheet').classList.remove('enter');const sb=$('#sheet .sb'),st=sb?sb.scrollTop:0;$('#sheet').innerHTML=sheetFn();const n=$('#sheet .sb');if(n)n.scrollTop=st}
 function closeSheet(){$('#sheet').classList.remove('enter');document.body.classList.remove('open');sheetFn=null;draft=null}
 const head=(t,l,la,r,ra)=>`<div class="sh"><button data-act="${la}">${l}</button><h2>${esc(t)}</h2><button class="b" data-act="${ra}">${r}</button></div>`;
 const fin=(l,k,o='type="text"')=>`<label class="row"><div class="l">${l}</div><input data-f="${k}" value="${esc(draft[k])}" ${o}></label>`;
@@ -413,9 +413,9 @@ const A={
  maxi(){const t=dayIdx(todayStr()),ref=(view.y===+todayStr().slice(0,4)&&view.m===+todayStr().slice(5,7))?t:dayIdx(ymd(view.y,view.m,1));
   draft={from:idxStr(ref),to:idxStr(ref+13),off1:3,off2:3,run:3,hol:true,types:state.types.filter(t=>!t.flat).map(t=>t.id)};
   const stp=(l,k)=>`<div class="row"><div class="l">${l}</div><div class="stp"><button class="opt" data-act="step" data-k="${k}" data-n="-1">−</button><b>${draft[k]}</b><button class="opt" data-act="step" data-k="${k}" data-n="1">+</button></div></div>`;
-  openSheet(()=>head('Maximize my pay','Cancel','close','','close')+`<div class="sb"><div class="card">${fin('From','from','type="date"')}${fin('To','to','type="date"')}${stp('Days off, weeks 1, 3, 5...','off1')}${stp('Days off, weeks 2, 4, 6...','off2')}${stp('Most days in a row','run')}<button class="row" data-act="mxh"><div class="l">Work holidays</div><span class="tg${draft.hol?' on':''}"></span></button><div class="row"><div class="l" style="flex:none">Use</div><div class="opts" style="flex:1">${state.types.filter(t=>!t.flat).map(t=>`<button class="opt${draft.types.includes(t.id)?' on':''}" data-act="mxt" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div></div>
+  openSheet(()=>head('Maximize my pay','Cancel','close','','close')+`<div class="sb"><div class="card">${fin('From','from','type="date"')}${fin('To','to','type="date"')}${stp('Days off in week 1','off1')}${stp('Days off in week 2','off2')}${stp('Most days in a row','run')}<button class="row" data-act="mxh"><div class="l">Work holidays</div><span class="tg${draft.hol?' on':''}"></span></button><div class="row"><div class="l" style="flex:none">Use</div><div class="opts" style="flex:1">${state.types.filter(t=>!t.flat).map(t=>`<button class="opt${draft.types.includes(t.id)?' on':''}" data-act="mxt" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div></div>
   <div class="card"><button class="row act" data-act="runMax">Fill with ghost shifts</button></div><div class="card"><button class="row del" data-act="clrGhost">Remove ghost shifts in these dates</button></div>
-  <div class="note">Weeks are counted from your From date, and the two days-off numbers repeat: week 1, week 2, week 1, week 2, until the To date.</div><div class="note">Adds ghost shifts only, picked to make the most money with your overtime, differentials and holidays. Real shifts stay and count as worked days. It leaves at least 8 hours between shifts.</div></div>`)},
+  <div class="note">Weeks count from your From date. If your dates cover more than 2 weeks, the pattern repeats: week 1, week 2, week 1, week 2.</div><div class="note">Adds ghost shifts only, picked to make the most money with your overtime, differentials and holidays. Real shifts stay and count as worked days. It leaves at least 8 hours between shifts.</div></div>`)},
  step(d){const k=d.k,mx=k==='run'?14:7,mn=k==='run'?1:0;draft[k]=Math.max(mn,Math.min(mx,draft[k]+ +d.n));renderSheet()},
  mxRange(){if(!draft.from||!draft.to){toast('Pick both dates');return null}const a=dayIdx(draft.from),b=dayIdx(draft.to);if(b<a){toast('The To date is before the From date');return null}if(b-a>365){toast('Pick a range of a year or less');return null}return{a,n:b-a+1}},
  mxh(d,el){draft.hol=!draft.hol;el.querySelector('.tg').classList.toggle('on')},
@@ -482,7 +482,7 @@ const A={
 };
 const feedUrl=p=>sync.url.split('?')[0].replace(/^https/,p)+'?feed='+sync.feedKey;
 
-document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(f){const ds={...el.dataset};if(ds.act==='day')A._day=ds.d;f(el.dataset,el);document.querySelectorAll('[data-act="'+ds.act+'"]').forEach(n=>{if(n!==el&&Object.keys(ds).every(k=>n.dataset[k]===ds[k]))n.classList.add('just')})}});
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(f){const ds={...el.dataset};if(ds.act==='day')A._day=ds.d;f(el.dataset,el);document.querySelectorAll('[data-act="'+ds.act+'"]').forEach(n=>{if(n!==el&&!n.closest('#sheet')&&Object.keys(ds).every(k=>n.dataset[k]===ds[k]))n.classList.add('just')})}});
 document.addEventListener('input',e=>{const el=e.target;if(el.dataset.f&&draft){draft[el.dataset.f]=el.value;if(el.type==='color')renderSheet()}});
 document.addEventListener('change',e=>{const el=e.target;
  if(el.dataset.s){const k=el.dataset.s;state.settings[k]=(k==='state'||k==='filing'||k==='payAnchor'||k==='payDay')?el.value:num(el.value);commit()}
