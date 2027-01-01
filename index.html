@@ -75,12 +75,10 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
 @keyframes slideL{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
 @keyframes slideR{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
 @keyframes sel{from{opacity:.5;transform:scale(.92)}to{opacity:1;transform:none}}
-main[data-anim=tab]>*{animation:rise .26s ease-out both}
-main[data-anim=tab]>:nth-child(2){animation-delay:.03s}main[data-anim=tab]>:nth-child(3){animation-delay:.06s}main[data-anim=tab]>:nth-child(4){animation-delay:.09s}main[data-anim=tab]>:nth-child(n+5){animation-delay:.12s}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+main[data-anim=tab]>*,main[data-anim=fade] .az,main[data-anim=fade] .ttl{animation:fade .24s ease-out both}
 main[data-anim=left] .az{animation:slideL .26s ease-out both}main[data-anim=right] .az{animation:slideR .26s ease-out both}
-main[data-anim=swap] .az>*{animation:rise .24s ease-out both}
-main[data-anim=swap] .az>:nth-child(2){animation-delay:.04s}main[data-anim=swap] .az>:nth-child(3){animation-delay:.08s}main[data-anim=swap] .az>:nth-child(n+4){animation-delay:.12s}
-main[data-anim=left] .ttl,main[data-anim=right] .ttl,main[data-anim=swap] .ttl{animation:swap .22s ease-out}
+main[data-anim=left] .ttl,main[data-anim=right] .ttl{animation:fade .24s ease-out}
 .opt.just,.chip.just,.sws .just,.cell.just .pill,.row.just .r{animation:sel .22s ease-out}
 .opt,.chip{transition:transform .12s ease-out,background .2s ease-out}
 nav button{transition:color .2s ease-out}
@@ -147,7 +145,7 @@ const lastW=(y,m,w)=>{const dim=new Date(Date.UTC(y,m,0)).getUTCDate(),l=new Dat
 const USH=[["New Year's Day",y=>ymd(y,1,1)],['Martin Luther King Jr. Day',y=>nth(y,1,1,3)],["Presidents' Day",y=>nth(y,2,1,3)],['Memorial Day',y=>lastW(y,5,1)],['Juneteenth',y=>ymd(y,6,19)],['Independence Day',y=>ymd(y,7,4)],['Labor Day',y=>nth(y,9,1,1)],['Columbus Day',y=>nth(y,10,1,2)],['Veterans Day',y=>ymd(y,11,11)],['Thanksgiving',y=>nth(y,11,4,4)],['Christmas Day',y=>ymd(y,12,25)]];
 let holC={};
 function holName(ds){const y=+ds.slice(0,4);let m=holC[y];if(!m){m=holC[y]={};const off=state.settings.holOff||[];for(const[n,f]of USH)if(!off.includes(n))m[f(y)]=n}
- const c=state.holidays.find(h=>h.date===ds);if(c)return c.name==='OFF'?'':(c.name||'Holiday');return m[ds]||''}
+ const c=state.holidays.find(h=>h.date===ds)||state.holidays.find(h=>h.yearly&&h.date.slice(5)===ds.slice(5));if(c)return c.name==='OFF'?'':(c.name||'Holiday');return m[ds]||''}
 const todayStr=()=>{const d=new Date();return ymd(d.getFullYear(),d.getMonth()+1,d.getDate())};
 
 const I={
@@ -307,7 +305,8 @@ function renderSet(){
  return`<div class="hd"><h1>Settings</h1></div>
  <div class="sec" style="margin-top:0">Pay</div><div class="card">${inp('Base pay per hour','baseRate')}${inp('Overtime after (hours)','otAfter')}${inp('Overtime multiplier','otMult')}${inp('Holiday multiplier','holidayMult')}${sel('Week starts on','weekStart',DAYL.map((d,i)=>[i,d]))}${inp('Pay period start','payAnchor','type="date"')}</div>
  <div class="sec">Differentials</div><div class="card">${state.diffs.map(d=>`<button class="row" data-act="editDiff" data-id="${d.id}"><div class="l">${esc(d.name)}<small>${esc(dtxt(d))}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')}<button class="row act" data-act="editDiff" data-id="">Add differential</button></div>
- <div class="sec">Holidays</div><div class="card">${USH.map(([n,f])=>`<button class="row" data-act="ush" data-n="${esc(n)}"><div class="l">${esc(n)}</div><span class="tg${(S.holOff||[]).includes(n)?'':' on'}"></span></button>`).join('')}</div><div class="note">Hours worked on these days are paid at ${num(S.holidayMult)}x. Turn off any your job does not pay extra for. To add another day, tap it on the calendar.</div>
+ <div class="sec">Holidays</div><div class="card">${USH.map(([n,f])=>`<button class="row" data-act="ush" data-n="${esc(n)}"><div class="l">${esc(n)}</div><span class="tg${(S.holOff||[]).includes(n)?'':' on'}"></span></button>`).join('')}</div><div class="note">Hours worked on these days are paid at ${num(S.holidayMult)}x. Turn off any your job does not pay extra for. </div>
+ <div class="card">${state.holidays.map((h,i)=>h.name==='OFF'?'':`<button class="row" data-act="editHol" data-i="${i}"><div class="l">${esc(h.name||'Holiday')}<small>${MON[+h.date.slice(5,7)-1].slice(0,3)} ${+h.date.slice(8)}${h.yearly?' · every year':', '+h.date.slice(0,4)}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')}<button class="row act" data-act="editHol" data-i="">Add your own holiday</button></div>
  <div class="sec">Taxes</div><div class="card">${sel('State','state',Object.entries(TAX.states).map(([k,v])=>[k,v.name]))}${sel('Filing status','filing',[['single','Single'],['married','Married, joint']])}</div>
  <div class="sec">Deductions</div><div class="card">${state.deductions.map(d=>`<button class="row" data-act="editDed" data-id="${d.id}"><div class="l">${esc(d.name)}<small>${esc(xtxt(d))}</small></div><span class="chev">${ico('right',16,2)}</span></button>`).join('')}<button class="row act" data-act="editDed" data-id="">Add deduction</button></div>
  <div class="note">For things taken out of your check, like health or dental insurance, retirement or union dues.</div>
@@ -345,17 +344,22 @@ function daySheet(ds){return()=>{
 const A={
  tab(d){if(view.tab===d.t)return;view.tab=d.t;view.paint=null;render('tab')},
  mon(d){let m=view.m+ +d.n,y=view.y;if(m<1){m=12;y--}if(m>12){m=1;y++}view.m=m;view.y=y;render(+d.n>0?'left':'right')},
- today(){const t=todayStr();view.y=+t.slice(0,4);view.m=+t.slice(5,7);render('swap')},
- pm(d){if(view.pm===d.p)return;view.pm=d.p;render('swap')},
+ today(){const t=todayStr();view.y=+t.slice(0,4);view.m=+t.slice(5,7);render('fade')},
+ pm(d){if(view.pm===d.p)return;view.pm=d.p;render('fade')},
  pnav(d){const n=+d.n,dt=idxDate(view.pd),y=dt.getUTCFullYear(),m=dt.getUTCMonth();
   if(view.pm==='week')view.pd+=7*n;else if(view.pm==='2 weeks')view.pd+=14*n;else if(view.pm==='year')view.pd=dayIdx(ymd(y+n,7,1));
-  else{const x=new Date(Date.UTC(y,m+n,15));view.pd=Math.round(x/864e5)}render(n>0?'left':'right')},
+  else{const x=new Date(Date.UTC(y,m+n,15));view.pd=Math.round(x/864e5)}render('fade')},
  paint(d){view.paint=view.paint===d.id?null:(d.id||null);renderPal()},
  day(d){if(view.paint){const i=state.shifts.findIndex(s=>s.date===d.d&&s.typeId===view.paint);if(i>=0)state.shifts.splice(i,1);else state.shifts.push({id:uid(),date:d.d,typeId:view.paint});commit()}else openSheet(daySheet(d.d),true)},
  close(){closeSheet()},
  addShift(d){state.shifts.push({id:uid(),date:d.d,typeId:d.id});commit()},
  holiday(d,el){const was=!!holName(d.d);el.querySelector('.tg').classList.toggle('on');state.holidays=state.holidays.filter(h=>h.date!==d.d);holC={};
   if(was&&holName(d.d))state.holidays.push({date:d.d,name:'OFF'});if(!was&&!holName(d.d))state.holidays.push({date:d.d,name:''});setTimeout(commit,220)},
+ editHol(d){const h=d.i===''?null:state.holidays[+d.i];draft=h?{i:+d.i,name:h.name,date:h.date,yearly:!!h.yearly}:{i:-1,name:'',date:todayStr(),yearly:false};
+  openSheet(()=>head(draft.i<0?'New holiday':'Holiday','Cancel','close','Save','saveHol')+`<div class="sb"><div class="card">${fin('Name','name','type="text" placeholder="Holiday"')}${fin('Date','date','type="date"')}<button class="row" data-act="hyr"><div class="l">Every year</div><span class="tg${draft.yearly?' on':''}"></span></button></div><div class="note">Hours worked on this day are paid at ${num(state.settings.holidayMult)}x.</div>${draft.i<0?'':'<div class="card"><button class="row del" data-act="delHol">Delete holiday</button></div>'}</div>`)},
+ hyr(d,el){draft.yearly=!draft.yearly;el.querySelector('.tg').classList.toggle('on')},
+ saveHol(){if(!draft.date){toast('Pick a date');return}const h={date:draft.date,name:draft.name.trim()==='OFF'?'':draft.name.trim(),yearly:draft.yearly};if(draft.i<0){state.holidays=state.holidays.filter(x=>x.date!==h.date);state.holidays.push(h)}else state.holidays[draft.i]=h;closeSheet();commit()},
+ delHol(){state.holidays.splice(draft.i,1);closeSheet();commit()},
  ush(d,el){const S=state.settings,o=S.holOff||(S.holOff=[]),i=o.indexOf(d.n);if(i>=0)o.splice(i,1);else o.push(d.n);el.querySelector('.tg').classList.toggle('on');setTimeout(commit,220)},
  editShift(d){const s=state.shifts.find(x=>x.id===d.id),t=typeMap()[s.typeId];draft={id:s.id,date:s.date,typeId:s.typeId,start:s.start||t.start,end:s.end||t.end,breakMin:(s.breakMin===''||s.breakMin==null)?t.breakMin:s.breakMin,note:s.note||''};
   openSheet(()=>head(typeMap()[draft.typeId].name+' shift','Back','backDay','Save','saveShift')+`<div class="sb"><div class="card"><div class="row"><div class="l" style="flex:none">Shift</div><div class="opts" style="flex:1">${state.types.map(t=>`<button class="opt${draft.typeId===t.id?' on':''}" data-act="setType" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>${fin('Date','date','type="date"')}${fin('Starts','start','type="time"')}${fin('Ends','end','type="time"')}${fin('Unpaid break (min)','breakMin',dec)}</div><div class="card"><label class="row"><input class="wide" style="text-align:left" data-f="note" value="${esc(draft.note)}" placeholder="Note" type="text"></label></div><div class="card"><button class="row del" data-act="delShift">Delete shift</button></div></div>`)},
@@ -426,7 +430,7 @@ function toTabs(){const S=state.settings,tm=typeMap();return{
  'Deductions':state.deductions.map(d=>({'Name':d.name,'Kind':d.kind==='%'?'Percent':'Dollars','Amount':d.amount,'Per':d.kind==='%'?'':d.per,'Type':{pre:'Before tax',ret:'Before tax retirement',post:'After tax'}[d.type],'ID':d.id})),
  'Shifts':state.shifts.filter(s=>tm[s.typeId]).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0).map(s=>({'Date':s.date,'Shift':tm[s.typeId].name,'Start':s.start||'','End':s.end||'','Break Minutes':s.breakMin===''||s.breakMin==null?'':s.breakMin,'Note':s.note||'','ID':s.id})),
  'Events':state.events.map(e=>({'Date':e.date,'Title':e.title,'Start':e.start||'','End':e.end||'','Note':e.note||'','ID':e.id})),
- 'Holidays':state.holidays.map(h=>({'Date':h.date,'Name':h.name||''}))}}
+ 'Holidays':state.holidays.map(h=>({'Date':h.date,'Name':h.name||'','Every Year':h.yearly?'Yes':''}))}}
 function fromTabs(T){
  let fix=false;const id=v=>{v=String(v||'').trim();if(!v){fix=true;return uid()}return v};
  const s0=(T['Settings']||[])[0];
@@ -441,7 +445,7 @@ function fromTabs(T){
  state.diffs=(T['Differentials']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>({id:id(r['ID']),name:String(r['Name']).trim(),kind:/percent|%/i.test(r['Kind'])?'%':'$',amount:num(r['Amount']),from:pTime(r['From']),to:pTime(r['To']),days:DAYS.map((d,i)=>new RegExp(d,'i').test(r['Days']||'')?i:-1).filter(i=>i>=0)}));
  state.deductions=(T['Deductions']||[]).filter(r=>String(r['Name']||'').trim()).map(r=>({id:id(r['ID']),name:String(r['Name']).trim(),kind:/percent|%/i.test(r['Kind'])?'%':'$',amount:num(r['Amount']),per:PER[String(r['Per']||'').trim().toLowerCase()]?String(r['Per']).trim().toLowerCase():'2 weeks',type:/retire/i.test(r['Type'])?'ret':/after/i.test(r['Type'])?'post':'pre'}));
  state.events=(T['Events']||[]).map(r=>{const d=pDate(r['Date']);if(!d||!String(r['Title']||'').trim())return null;return{id:id(r['ID']),date:d,title:String(r['Title']).trim(),start:pTime(r['Start']),end:pTime(r['End']),note:String(r['Note']||'')}}).filter(Boolean);
- state.holidays=(T['Holidays']||[]).map(r=>({date:pDate(r['Date']),name:String(r['Name']||'')})).filter(h=>h.date);
+ state.holidays=(T['Holidays']||[]).map(r=>({date:pDate(r['Date']),name:String(r['Name']||''),yearly:/^y/i.test(String(r['Every Year']||'').trim())})).filter(h=>h.date);
  sync.dirty=fix;holC={};
 }
 async function api(body){
